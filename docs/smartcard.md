@@ -21,7 +21,8 @@ GPG operation.
 ## Which tokens work, and what has to be installed
 
 The token needs the **OpenPGP applet**, reached over the card (CCID) interface.
-That rules out FIDO-only devices, whatever the packaging suggests:
+That rules out FIDO-only devices, whatever the packaging suggests (for those,
+see [Security keys (FIDO2)](security-key.md)):
 
 | Device | Works |
 | --- | --- |
@@ -80,7 +81,8 @@ being asked for, and says so.
 | a serial | the secret key lives on the token with that OpenPGP AID |
 
 `services/gpg_service.py` maps those to `KeyInfo.card_serial` and
-`KeyInfo.is_stub`, and `KeyInfo.storage` turns them into a `KeyStorage` value:
+`KeyInfo.is_stub`, and `KeyInfo.storage` ([models](models.md#keyinfo)) turns
+them into a `KeyStorage` value:
 
 - `SMARTCARD` — `YubiKey 12345678` (the label the UI shows)
 - `OFFLINE` — "Secret key elsewhere"
@@ -157,7 +159,7 @@ to it unreadable for good.
 ## Vaults with a smartcard slot
 
 A vault has always been encrypted with a key derived from the master passphrase
-(format version 2). Adding a second unlock method requires the payload key to be
+([format](security.md#vault-frame-vault_formatpy) version 2). Adding a second unlock method requires the payload key to be
 *shared* rather than *derived*, so vaults created with a token get format
 version 3:
 
@@ -209,4 +211,4 @@ a vault does not require the token to be present — only opening it does.
   stays on the token and can be linked again.
 
 ---
-[← Back to overview](overview.md)
+[Docs home](index.md) · Related: [Security keys (FIDO2)](security-key.md) · [Services](services.md) · [Security](security.md)

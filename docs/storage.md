@@ -1,99 +1,75 @@
-# Storage Layer
+---
+title: Storage
+---
 
-The storage code lives in `src/gpg_meister/storage`.
+# Storage
 
-It handles local filesystem operations and stores non-secret application state.
+`src/gpg_meister/storage` handles local files and non-secret application state.
+It is part of the security posture, not only persistence: safe permissions,
+crash-safe writes, audit integrity, and minimal metadata.
 
-## `metadata_store.py`
+| Module | Role |
+| --- | --- |
+| `paths.py` | Platform-aware locations |
+| `metadata_store.py` | SQLite metadata database |
+| `audit_log.py` | Append-only audit trail |
+| `log_config.py`, `secret_keys.py` | Diagnostic logging with redaction, and the deny-list both logs share |
+| `atomic_write.py` | Crash-safe file writes |
+| `file_lock.py` | Advisory locking for vault files |
+| `permissions.py` | Permission checks and creation |
+| `factory_reset.py` | Clearing all app-managed state |
 
-This is the local SQLite metadata database.
+## Where things live (`paths.py`)
 
-It stores:
+POSIX systems follow the XDG Base Directory layout; Windows keeps everything
+under `%APPDATA%\GPGMeister`.
 
-- key metadata
-- vault export records
-- app preferences
+| Directory | Contents |
+| --- | --- |
+| config | `config.toml` |
+| data | `gnupg/` (the app's own GPG home), `vaults/`, `metadata.sqlite3` |
+| state | `audit.log`, `diagnostic.log` |
 
-Current `key_metadata` fields:
+## Metadata database (`metadata_store.py`)
 
-- `fingerprint`
-- `label`
-- `purpose`
-- `platform`
-- `notes`
-- `import_timestamp`
-- `last_used_timestamp`
+Plain `sqlite3`, no ORM, timestamps as UTC ISO 8601.
 
-Important boundary:
+| Table | Holds |
+| --- | --- |
+| `key_metadata` | Per fingerprint: `label`, `purpose`, `platform`, `notes`, import and last-used timestamps |
+| `vault_record` | Vault exports that were made |
+| `app_preferences` | Key-value preferences |
+| `key_unlock_slot` | Sealed unlock slots for keys enrolled with a [security key](security-key.md) |
 
-the metadata database does not store private keys, passphrases, or decrypted vault content.
+It never stores private keys, passphrases, or decrypted vault content. Unlock
+slots hold only sealed copies of a key's passphrase. Older databases gain newer
+columns through a migration step on open.
 
-The implementation also includes a small migration step so older databases gain the newer context columns automatically.
+## Audit log (`audit_log.py`)
 
-## `paths.py`
+A separate channel from the diagnostic log, and deliberately stricter:
 
-This module resolves platform-aware application paths.
+- only whitelisted event names are accepted,
+- payload keys on the shared deny-list are rejected,
+- records can be hash-chained,
+- every record is flushed and synced when written.
 
-On Linux and macOS it follows XDG-style locations.
-On Windows it uses the roaming app data area.
+The diagnostic log (`log_config.py`) redacts the same deny-listed keys.
 
-The `AppPaths` object exposes common locations like:
+## Safe file handling
 
-- config file
-- GPG home
-- vault directory
-- metadata database
-- audit log
-- diagnostic log
+- **`atomic_write.py`** writes to a temp file in the same directory, `fsync()`s
+  it, replaces the target atomically, and syncs the parent directory on POSIX.
+  Used for the config and for vaults.
+- **`file_lock.py`** stops two app instances from writing the same vault. It
+  uses `fcntl.flock` on POSIX and `msvcrt.locking` on Windows, on a lock file
+  separate from the vault. The lock is advisory.
+- **`permissions.py`** creates directories as `0700` and sensitive files as
+  `0600`. On Windows the NTFS ACL of the user's profile is the real control, so
+  nothing is enforced there.
+- **`factory_reset.py`** works in two phases: the running app only writes a
+  marker, and the next [startup](startup.md) deletes the data before the
+  database, logs, or GPG home are opened.
 
-## `audit_log.py`
-
-This is a separate, append-only audit trail for security-relevant events.
-
-Key protections:
-
-- only whitelisted event names are allowed
-- forbidden sensitive payload keys are rejected
-- optional hash chaining is supported
-- records are flushed and synced on write
-
-This is intentionally stricter than a normal application log.
-
-## `atomic_write.py`
-
-This module prevents half-written files.
-
-It writes to a temporary file in the same directory, `fsync()`s it, replaces the target atomically, and then syncs the parent directory on POSIX.
-
-This is used for config and vault writing.
-
-## `file_lock.py`
-
-This module provides advisory cross-platform file locking.
-
-It is used by the vault flow so two app instances do not write the same vault file at the same time.
-
-Implementation strategy:
-
-- POSIX uses `fcntl.flock`
-- Windows uses `msvcrt.locking`
-- lock files are separate from vault files
-
-## `permissions.py`
-
-This file checks and creates safe filesystem permissions.
-
-It is mostly POSIX-focused:
-
-- directories default to `0700`
-- sensitive files default to `0600`
-- Windows is treated differently because NTFS ACLs are the real control there
-
-## Security Role
-
-The storage layer is not only persistence code. It also contributes to the app's security posture:
-
-- safe file permissions
-- crash-safe writes
-- audit integrity
-- minimal metadata storage
+---
+[Docs home](index.md) · Related: [Services](services.md) · [Security](security.md) · [Startup](startup.md)

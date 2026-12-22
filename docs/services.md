@@ -1,117 +1,102 @@
-# Service Layer
+---
+title: Services
+---
 
-The service layer lives in `src/gpg_meister/services`.
+# Services
 
-These modules contain application logic. They sit between the UI and the lower-level crypto, storage, and GPG integration code.
+`src/gpg_meister/services` holds the application logic. It sits between the
+[UI](ui.md) and the [security](security.md), [storage](storage.md), and GnuPG
+code. Services raise the classes in `errors.py`; the UI turns them into
+user-facing messages.
+
+| Module | Role |
+| --- | --- |
+| `gpg_service.py` | Adapter around GnuPG; the only place GPG subprocesses are built |
+| `validation.py` | Input checks applied before any value reaches GPG |
+| `key_service.py` | Key lifecycle with audit logging and metadata |
+| `message_service.py` | Encrypt, decrypt, sign, verify |
+| `folder_service.py` | Encrypt and decrypt whole folders |
+| `vault_service.py` | Vault export and import |
+| `smartcard_service.py`, `card_scripts.py` | OpenPGP cards: detection, linking, card management ([smartcards](smartcard.md)) |
+| `fido_service.py`, `key_unlock_service.py` | FIDO2 tokens as an unlock method for a local key ([security keys](security-key.md)) |
+| `config_service.py` | Load and save `AppConfig` |
 
 ## `gpg_service.py`
 
-This module is the low-level adapter around `python-gnupg`.
+One of the most security-sensitive files in the project.
 
-It is one of the most security-sensitive files in the project.
-
-Main responsibilities:
-
-- create and manage a dedicated `gnupg.GPG` instance
-- enforce safe GPG options like `--batch` and `--pinentry-mode loopback`
-- list, find, create, import, export, delete, sign, verify, encrypt, and decrypt keys/messages
-- convert raw GPG output into app models
-- keep passphrases out of command-line arguments
-
-Important implementation detail:
-
-The code does not rely only on library behavior. It adds explicit checks to prevent passphrases from appearing in process arguments.
-
-## `key_service.py`
-
-This module provides the key lifecycle API used by the UI.
-
-It adds:
-
-- audit logging
-- metadata merge logic
-- import conflict analysis
-- a clean API for key context updates
-
-Current behavior:
-
-- `list_keys()` merges GPG key data with SQLite metadata
-- `find()` returns enriched `KeyInfo`
-- `update_context()` saves `label`, `purpose`, `platform`, and `notes`
-
-The UI receives one enriched key object instead of manually joining GPG data with local metadata.
-
-## `message_service.py`
-
-This module wraps message operations:
-
-- encrypt
-- decrypt
-- sign
-- verify
-
-It mainly adds audit logging and a stable result model for the UI.
-
-The service remains intentionally thin because sensitive subprocess handling is concentrated inside `GPGService`.
-
-## `folder_service.py`
-
-This module encrypts and decrypts whole folders:
-
-- `encrypt_folder()` packs the folder into a tar archive and encrypts it with GPG, either to a recipient key (same recipient checks as messages) or symmetrically (AES-256) with a passphrase. The output is a binary `*.tar.gpg` file.
-- `decrypt_folder()` decrypts such a file (key or passphrase) and unpacks the folder into a destination directory.
-
-The plaintext archive exists only as a short-lived `0600` temp file next to the output. Symlinks and special files are skipped when packing. Unpacking accepts only regular files and directories under one top-level folder, refuses to overwrite an existing folder, and stages into a temp directory first, so a crafted archive cannot write outside the destination.
-
-## `vault_service.py`
-
-This module orchestrates vault export and import workflows.
-
-It is the highest-level security workflow in the application.
-
-Create flow:
-
-1. validate fingerprints
-2. acquire a file lock
-3. export public or private key material from GPG
-4. build a `VaultManifest`
-5. derive a vault key from the master passphrase
-6. encrypt the manifest
-7. write the vault atomically
-8. write a SHA-256 sidecar
-9. emit audit events
-
-Import flow:
-
-- open the vault
-- decrypt and validate the manifest
-- preview keys without changing the local keyring
-- import selected entries into GPG
-
-Nothing in this module writes plaintext key material to disk.
-
-## `config_service.py`
-
-This module loads and saves `AppConfig` as TOML.
-
-Main points:
-
-- returns defaults if the config file does not exist
-- validates loaded data with Pydantic
-- saves atomically
-- omits `None` because TOML has no null value
+- Runs GnuPG against the app's own home directory, never `~/.gnupg`.
+- Enforces `--batch` and `--pinentry-mode loopback`, so no external Pinentry is spawned.
+- Passes passphrases through an app-owned pipe, and asserts that none appears in `argv` rather than trusting the library.
+- Converts raw GPG output into [models](models.md).
 
 ## `validation.py`
 
-This file is small but important.
+Pure functions that validate fingerprints, emails, user names, key lengths, and
+expiry strings, and reject a passphrase that leaked into `argv`. They guard the
+subprocess boundary and never call GPG themselves.
 
-It validates:
+## `key_service.py`
 
-- fingerprints
-- emails
-- user names
-- key lengths
-- expiry strings
-- accidental passphrase leaks into argv
+The key API the UI uses. On top of `GPGService` it adds audit logging, import
+conflict analysis, and local metadata.
 
-This protects the subprocess boundary before values reach GPG.
+- `list_keys()` and `find()` return `KeyInfo` with the user context merged in
+  from the metadata database, so the UI never joins the two itself.
+- `update_context()` saves `label`, `purpose`, `platform`, and `notes`.
+- `plan_import()` classifies import conflicts against the current keyring
+  without changing it.
+
+## `message_service.py`
+
+A thin wrapper for encrypt, decrypt, sign, and verify that adds audit logging
+and stable result models. The sensitive subprocess handling stays in
+`GPGService`.
+
+## `folder_service.py`
+
+- `encrypt_folder()` packs a folder into a tar archive and encrypts it to a
+  recipient key (same recipient checks as messages) or symmetrically with a
+  passphrase (AES-256). The output is a binary `*.tar.gpg` file.
+- `decrypt_folder()` reverses that into a destination directory.
+
+The plaintext archive exists only as a short-lived `0600` temp file next to the
+output. Packing skips symlinks and special files. Unpacking accepts only regular
+files and directories under one top-level folder, refuses to overwrite an
+existing folder, and stages into a temp directory first, so a crafted archive
+cannot write outside the destination.
+
+## `vault_service.py`
+
+The highest-level security workflow. It never writes plaintext key material to
+disk.
+
+**Export**
+
+1. Validate fingerprints.
+2. Acquire a file lock.
+3. Export public or private key material from GPG.
+4. Build a `VaultManifest`.
+5. Derive the vault key from the master passphrase, or generate one and wrap it per unlock method.
+6. Encrypt the manifest.
+7. Write the vault atomically, plus a SHA-256 sidecar.
+8. Emit audit events.
+
+**Import**
+
+1. Open the vault and read its unlock methods from the header.
+2. Decrypt and validate the manifest.
+3. Preview the keys without changing the keyring.
+4. Import the selected entries into GPG.
+
+The frame and ciphers are described under [Security](security.md#vault-frame-vault_formatpy);
+locking and atomic writes under [Storage](storage.md).
+
+## `config_service.py`
+
+Loads and saves `AppConfig` as TOML. A missing file yields the defaults, loaded
+data is validated by Pydantic, and writes are atomic. `None` values are omitted
+because TOML has no null.
+
+---
+[Docs home](index.md) · Related: [UI](ui.md) · [Models](models.md) · [Security](security.md) · [Storage](storage.md)

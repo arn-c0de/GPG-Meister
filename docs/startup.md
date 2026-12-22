@@ -1,63 +1,61 @@
-# Startup Checks and GPG Detection
+---
+title: Startup
+---
 
-The startup code lives in `src/gpg_meister/startup`.
+# Startup
 
-It validates the runtime environment before normal work begins.
+`src/gpg_meister/app.py` is the entry point and composition root: it creates
+every runtime dependency and passes it to the layer that needs it. The checks it
+runs live in `src/gpg_meister/startup`.
 
-## `gpg_detector.py`
+## Launch sequence
 
-This module decides which GPG binary may be executed.
+1. Create the Qt application.
+2. Resolve filesystem paths ([storage](storage.md)).
+3. Configure diagnostic logging.
+4. Load `AppConfig` from disk ([models](models.md)).
+5. Install the UI translation.
+6. Open the audit log.
+7. Resolve a trusted GPG binary.
+8. Run environment checks.
+9. Create the metadata store and the [services](services.md).
+10. Build the main window and its tabs ([UI](ui.md)).
+11. Show the first-launch wizard if needed.
+12. Show backup reminders and stale-backup warnings.
+13. Enter the Qt event loop.
 
-It uses a trust model with:
+Startup opens the config file, the audit log, and the metadata database. It does
+not load private keys: key material stays in the app's dedicated GPG home.
 
-- platform-specific whitelists
-- canonical path checks
-- writable-file checks
-- optional SHA-256 pinning for user overrides
+A hard failure in steps 7 or 8 shows a blocking error dialog and exits without
+opening the main window.
 
-Important behavior:
+## GPG binary trust (`gpg_detector.py`)
 
-- a binary outside the whitelist is not trusted automatically
-- a hash mismatch is treated as a real event, not as a small warning
-- symlink behavior is checked carefully so a whitelisted path cannot silently point somewhere unsafe
+The app does not run whichever `gpg` comes first on `PATH`. `_resolve_gpg()` in
+`app.py` calls `gpg_detector.detect()`, which accepts a binary only if:
 
-This gives the application an explicit trust boundary for the GPG executable.
+- its canonical, symlink-resolved path is on the platform whitelist, or
+- the user configured it explicitly and its SHA-256 hash matches the pinned one.
 
-## `environment_check.py`
+A binary outside the whitelist, or one whose hash changed since it was pinned,
+is not run until the user accepts it in the trust dialog. Writable binaries and
+whitelisted paths that resolve somewhere else are rejected.
 
-This module runs preflight checks on every startup.
+## Environment checks (`environment_check.py`)
 
-Checks include:
+Run on every launch. Each check passes, stops startup, or returns a warning that
+the main window shows as a banner. Core dumps are disabled where the platform
+allows it.
 
-- GPG version
-- directory permissions
-- config file permissions
-- required Python packages
-- `mlock` availability
-- swap encryption hints
+| Check | Outcome |
+| --- | --- |
+| GnuPG version | Below 2.2 stops startup; below 2.4 warns |
+| Trusted GPG path | Missing stops startup |
+| Directory and config file permissions (`0700` / `0600`) | Warning |
+| Required Python packages | Warning |
+| `mlock` availability | Warning |
+| Swap encryption (Linux, macOS) | Warning |
 
-The result is split into:
-
-- hard failures that stop startup
-- warnings that are shown in the UI
-
-## Why this matters
-
-These checks are part of the security posture.
-
-They reduce the chance that the app runs in a weak or broken environment, such as:
-
-- outdated GPG
-- unsafe file permissions
-- missing dependencies
-- unencrypted swap on Linux
-
-## Platform Notes
-
-The code is conservative without treating every platform limitation as fatal.
-
-Example:
-
-- `mlock` absence does not stop startup
-- a missing trusted GPG path can stop startup
-- some platform checks return warnings instead of pretending to know too much
+---
+[Docs home](index.md) · Next: [Services](services.md) · Related: [Storage](storage.md)

@@ -6,7 +6,10 @@ name: Pages
 
 on:
   push:
-    branches: ["1.0.5"]
+    # Release branches are named after their version (1.0.5, 1.1.0, ...), so a
+    # new one publishes without editing this file. The github-pages environment
+    # must allow the branch to deploy.
+    branches: ["[0-9]+.[0-9]+.[0-9]+"]
     paths:
       - "docs/**"
       - ".github/workflows/pages.yml"

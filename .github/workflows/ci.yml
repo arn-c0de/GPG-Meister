@@ -39,6 +39,9 @@ jobs:
         # [project.optional-dependencies].dev, which a plain sync does not install.
         run: uv sync --frozen --extra dev
 
+      - name: Documentation links
+        run: uv run python scripts/check_doc_links.py
+
       - name: Ruff (lint)
         run: uv run ruff check .
 

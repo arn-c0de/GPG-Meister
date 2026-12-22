@@ -4,86 +4,67 @@
   <img src="logo.png" alt="GPG Meister Logo" width="140">
 </p>
 
-[![Version](https://img.shields.io/badge/version-1.0.5-1f6feb)](CHANGELOG.md)
-[![Architecture](https://img.shields.io/badge/architecture-MVVM-1f6feb)](#tech)
-[![UI](https://img.shields.io/badge/UI-Qt%206-0A7EA4)](#tech)
+[![Release](https://img.shields.io/github/v/release/arn-c0de/GPG-Meister?color=1f6feb)](https://github.com/arn-c0de/GPG-Meister/releases)
+[![Architecture](https://img.shields.io/badge/architecture-MVVM-1f6feb)](docs/index.md)
+[![UI](https://img.shields.io/badge/UI-Qt%206-0A7EA4)](docs/ui.md)
 [![Runtime](https://img.shields.io/badge/runtime-local--first-2ea043)](#security)
-[![Crypto](https://img.shields.io/badge/crypto-GnuPG-F0B400)](#tech)
-[![Changelog](https://img.shields.io/badge/changelog-CHANGELOG.md-6f42c1)](CHANGELOG.md)
+[![Crypto](https://img.shields.io/badge/crypto-GnuPG-F0B400)](docs/services.md)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/arn-c0de/GPG-Meister)
 
-Desktop app for managing GPG keys, encrypted messages, signatures, and encrypted key backups.
-
-GPG Meister is a local-first desktop application built on GnuPG. It gives users a focused interface for creating and importing keys, encrypting and signing messages, verifying signatures, and exporting encrypted vault backups of key material.
-
-## Current Status
+A local-first desktop app for GPG keys, encrypted and signed messages, and
+encrypted key backups. All cryptography runs on your machine through GnuPG;
+nothing is sent to a server.
 
 > [!WARNING]
-> GPG Meister is in active development.
->
-> **Important:** The app is functional, but internal structures and the vault format may still change between releases. Keep independent backups of your GPG keys before updating. UI details, workflows, and compatibility guarantees are still evolving.
+> GPG Meister is in active development. It is functional, but internal
+> structures and the vault format may still change between releases. Keep
+> independent backups of your GPG keys before updating.
+
+**[Download](https://github.com/arn-c0de/GPG-Meister/releases)** (Linux, Windows, macOS) ·
+**[Getting started](docs/getting-started.md)** ·
+**[Documentation](docs/index.md)** ·
+**[Changelog](CHANGELOG.md)**
 
 ## Features
-- **Key management**: Create, import, inspect, label, and manage GPG keys.
-  <img src="images/GPG-MEISTER-keys-page.png" alt="Key Management" width="600">
-- **Message operations**: Encrypt, decrypt, sign, and verify text messages.
-- **Folder encryption**: Encrypt or decrypt a complete folder with a recipient key or a passphrase (Messages → Folders).
-  <img src="images/GPG-MEISTER-encrypt-page.png" alt="Encryption" width="600">
-  <img src="images/GPG-MEISTER-decrypt-page.png" alt="Decryption" width="600">
-- **Encrypted vault backups**: Export and import encrypted key vaults for backup or transfer.
-  <img src="images/GPG-MEISTER-vault.png" alt="Vault Management" width="600">
-- **Smartcard / YubiKey support**: Use keys held on a YubiKey, Nitrokey, or other OpenPGP card to decrypt and sign with the card PIN instead of a passphrase, see at a glance which device holds each key, manage the card itself (PIN change and unblock, move a key onto the card, generate keys on it), and optionally add a token as a way to unlock a vault. See [Smartcards and YubiKeys](docs/smartcard.md).
-- **Built-in help**: Use the integrated help pages and glossary for common GPG concepts.
-  <img src="images/GPG-MEISTER-help-page.png" alt="Help Page" width="600">
-- **Local-first workflow**: Keep cryptographic operations and metadata on your own machine.
-- **Internationalized UI**: Use the app in English or German.
 
-## Downloads
-Prebuilt releases for Linux, Windows, and macOS are available here:
+| | |
+| --- | --- |
+| **Keys** | Create, import, inspect, and label GPG keys. |
+| **Messages** | Encrypt, decrypt, sign, and verify text. |
+| **Folders** | Encrypt or decrypt a whole folder to a recipient key or with a passphrase (Messages → Folders). |
+| **Vault backups** | Export and import encrypted key vaults for backup or transfer. |
+| **Smartcards** | Decrypt and sign with keys held on a YubiKey, Nitrokey, or other OpenPGP card, manage the card, and use it to unlock a vault. See [Smartcards and YubiKeys](docs/smartcard.md). |
+| **Security keys** | Unlock a local key by touching a FIDO2 token instead of typing a passphrase. See [Security keys (FIDO2)](docs/security-key.md). |
+| **Help** | Built-in help pages and a glossary of GPG concepts. |
+| **Languages** | English and German; Spanish, French, and Turkish are partially translated. |
 
-[GitHub Releases](https://github.com/arn-c0de/GPG-Meister/releases)
+<img src="images/GPG-MEISTER-keys-page.png" alt="Key management" width="600">
 
-For version history and release notes, see the [Changelog](CHANGELOG.md).
+<details>
+<summary>More screenshots</summary>
 
-## Contributing
+<img src="images/GPG-MEISTER-encrypt-page.png" alt="Encryption" width="600">
+<img src="images/GPG-MEISTER-decrypt-page.png" alt="Decryption" width="600">
+<img src="images/GPG-MEISTER-vault.png" alt="Vault management" width="600">
+<img src="images/GPG-MEISTER-help-page.png" alt="Help page" width="600">
 
-Language contributors are currently wanted. GPG Meister ships with English and German today, and additional UI languages are tracked in [issue #1](https://github.com/arn-c0de/GPG-Meister/issues/1).
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for translation guidelines, development notes, and the contributor Hall of Fame.
-
-## Getting Started
-### Requirements
-- GnuPG 2.2+
-- Python 3.11+
-- `uv` for the recommended development workflow
-
-## Docs
-- [Changelog](CHANGELOG.md)
-- [Documentation Overview](docs/overview.md)
-- [Plan vs Code](docs/plan-vs-code.md)
-- [App and Startup Flow](docs/app-startup.md)
-- [Service Layer](docs/services.md)
-- [Security Policy](SECURITY.md)
-- [Code of Conduct](CODE_OF_CONDUCT.md)
-- [Storage Layer](docs/storage.md)
-- [UI Layer](docs/ui.md)
+</details>
 
 ## Security
-- Local-first design with no cloud dependency
-- Encrypted vaults for key backup and transfer
-- Dedicated audit logging for security-relevant events
-- GnuPG binary detection with trust pinning
-- Local metadata store that does not keep private keys or passphrases
-- Security reporting policy: [SECURITY.md](SECURITY.md)
 
-## Tech
-- Python 3.11+
-- PySide6 / Qt 6
-- GnuPG
-- `python-gnupg`
-- Pydantic v2
+- No cloud dependency: keys, messages, and metadata stay on your machine.
+- Private keys and passphrases are never written to the config file or the metadata database.
+- Vault backups use authenticated encryption (ChaCha20-Poly1305 or AES-256-GCM) with an Argon2id-derived key.
+- The GnuPG binary is only run from a whitelisted path or after you pin its hash.
+- Security-relevant events go to a separate append-only audit log.
 
-## Development
+Details: [Threat model](docs/threat-model.md) · [Security modules](docs/security.md) · [Startup checks and GPG trust](docs/startup.md) · [Storage](docs/storage.md).
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+
+## Run from source
+
+Requires GnuPG 2.2+ (2.4+ recommended), Python 3.11+, and [`uv`](https://docs.astral.sh/uv/).
+
 ```bash
 git clone https://github.com/arn-c0de/GPG-Meister.git
 cd GPG-Meister
@@ -91,42 +72,45 @@ uv sync --extra dev
 uv run gpgmeister
 ```
 
-### Run `gpgmeister` from anywhere
+On Debian/Ubuntu, `./install.sh` does the same and also installs the system
+packages, links `gpgmeister` into `~/.local/bin`, and adds a desktop entry.
+If the command is not found afterwards, add `~/.local/bin` to your `PATH`.
 
-`install.sh` links `gpgmeister` into `~/.local/bin` automatically, so after
-installation the command is available system-wide:
+Smartcard support additionally needs `scdaemon` and `pcscd`; see
+[Smartcards and YubiKeys](docs/smartcard.md).
 
-```bash
-gpgmeister
-```
-
-Make sure `~/.local/bin` is in your `PATH` (it usually is by default on Linux).
-If not, add it once:
+## Development
 
 ```bash
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc && source ~/.bashrc
+uv run pytest          # tests
+uv run ruff check .    # lint
+uv run mypy            # types
+uv run python scripts/check_doc_links.py   # links in README and docs
 ```
 
-### Checks
+Packaging:
+
 ```bash
-uv run pytest
-uv run ruff check .
-uv run mypy
+python scripts/build_translations.py   # compile .ts → .qm
+./scripts/build_appimage.sh            # Linux AppImage
+./scripts/generate_sbom.sh dist        # SBOM for the build
 ```
 
-## Packaging
-```bash
-python scripts/build_translations.py
-./scripts/build_appimage.sh
-./scripts/generate_sbom.sh dist
-```
+Built with Python, PySide6 (Qt 6), GnuPG via `python-gnupg`, and Pydantic v2.
+The [documentation](docs/index.md) maps each source package to its page.
+
+## Contributing
+
+Translators are especially welcome; languages are tracked in
+[issue #1](https://github.com/arn-c0de/GPG-Meister/issues/1). See
+[CONTRIBUTING.md](CONTRIBUTING.md) for guidelines and the
+[Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Contact
-- GitHub Issues: [arn-c0de/GPG-Meister/issues](https://github.com/arn-c0de/GPG-Meister/issues)
-- GitHub Contact Page: [arn-c0de contact](https://github.com/arn-c0de)
-- Email: [arn-c0de@protonmail.com](mailto:arn-c0de@protonmail.com)
 
-For bugs, unexpected behavior, or rough edges, open an issue or use one of the contact paths above.
+- Bugs and rough edges: [GitHub Issues](https://github.com/arn-c0de/GPG-Meister/issues)
+- Maintainer: [arn-c0de](https://github.com/arn-c0de) · [arn-c0de@protonmail.com](mailto:arn-c0de@protonmail.com)
 
 ## License
-MIT. See the `LICENSE` file.
+
+MIT. See [LICENSE](LICENSE).

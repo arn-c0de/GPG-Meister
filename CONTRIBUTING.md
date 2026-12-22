@@ -4,9 +4,16 @@ Contributions are welcome. Please follow the project [Code of Conduct](CODE_OF_C
 
 ## Languages
 
-GPG Meister currently ships with English (`en`) and German (`de`). Additional languages are tracked in [issue #1](https://github.com/arn-c0de/GPG-Meister/issues/1).
+English (`en`) and German (`de`) are complete. Spanish (`es`), French (`fr`), and Turkish (`tr`) are partially translated and need help; run `python scripts/translation_coverage.py` for current numbers. Languages are tracked in [issue #1](https://github.com/arn-c0de/GPG-Meister/issues/1).
 
-Languages are discovered from bundled Qt `.qm` files in `src/gpg_meister/i18n/`. To add a language, provide a translated `.ts` file, build the matching `.qm` file with `python scripts/build_translations.py`, and verify that the language appears in Settings.
+Catalogs live in `src/gpg_meister/i18n/` as Qt `.ts` files, one per language code, with `en.ts` as the base. The app offers every language that has a compiled `.qm` file there.
+
+1. **Pick the catalog.** To extend a language, open its `<code>.ts`. To add one, copy `en.ts` to `<code>.ts` and set the `language` attribute on the `<TS>` element.
+2. **Add the missing strings.** A partial catalog only contains the entries translated so far. Copy each missing `<message>` block from `en.ts` into the `<context>` of the same name and fill in its `<translation>`. Leave `<source>` untouched; it is the lookup key.
+3. **Check coverage.** `python scripts/translation_coverage.py` prints a table per language.
+4. **Compile.** `uv sync --extra dev`, then `python scripts/build_translations.py` writes the `.qm` files. It refuses catalogs with entries marked `type="unfinished"`.
+5. **Verify in the app.** `uv run gpgmeister`, choose the language in Settings, and look at the screens you translated.
+6. **Commit both files**, the `.ts` and the `.qm`.
 
 Keep security terms precise, do not weaken warnings or delete confirmations, and add a `terms_<language>.md` glossary when needed.
 
@@ -27,7 +34,7 @@ uv run ruff check .
 uv run mypy
 ```
 
-Keep changes focused. Security-sensitive code, cryptography, vault handling, GPG process handling, and key deletion flows require extra review and focused tests.
+Keep changes focused. Security-sensitive code, cryptography, vault handling, GPG process handling, and key deletion flows require extra review and focused tests. The [documentation](docs/index.md) maps each source package to a page; report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
 ## Hall of Fame
 

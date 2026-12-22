@@ -1,97 +1,55 @@
-# Domain Models
+---
+title: Models
+---
 
-The models live in `src/gpg_meister/models`.
+# Models
 
-They define the validated data shapes used across the app.
+`src/gpg_meister/models` defines the validated data shapes every layer shares.
+Most are immutable Pydantic `BaseModel` classes (`frozen=True`).
 
-## Implementation style
+**Models are the trust boundary.** Raw data from GPG output, the TOML config,
+vault files, or user input becomes a validated model before anything else
+depends on it.
 
-`planv2.md` talks about Pydantic dataclasses, but the current code uses immutable Pydantic `BaseModel` classes with `ConfigDict(frozen=True)` in the main models.
+| Module | Defines |
+| --- | --- |
+| `key_info.py` | `KeyInfo`, the key record used by the UI and services |
+| `message.py` | Result objects for encrypt, decrypt, sign, and verify |
+| `vault.py` | Vault header, key entries, and manifest |
+| `kdf_params.py` | `KDFParams` and the `high_memory` / `balanced` Argon2id profiles |
+| `key_unlock.py` | `KeyUnlockSlot` and `FidoCredential`: how a local key's passphrase is handed back ([security keys](security-key.md)) |
+| `smartcard.py` | `CardInfo`, card slots and PINs, and parsers for `gpg --card-status` and the card AID ([smartcards](smartcard.md)) |
+| `config.py` | `AppConfig`, the non-secret settings |
 
-This provides the same practical benefits:
+## `KeyInfo`
 
-- runtime validation
-- strict structure
-- safe serialization
-- reduced accidental mutation
+Holds what GnuPG reports about a key: fingerprint, user IDs, algorithm, length,
+creation and expiry time, revoked state, trust level, and whether the private
+key is available. `KeyInfo.storage` says where the secret key lives: on this
+computer, on a smartcard, offline, or public only.
 
-## Key models
+It also carries four user context fields, `label`, `purpose`, `platform`, and
+`notes`. These are not part of GPG; they come from the
+[metadata database](storage.md) and are merged in by `KeyService`.
 
-### `key_info.py`
+## Vault models
 
-`KeyInfo` is the main key record used by the UI and services.
+`CipherAlgorithm`, `CipherParams`, `KDFFields`, `VaultHeader`, `VaultKeyEntry`,
+and `VaultManifest`.
 
-It contains:
+- The **header** is unencrypted but authenticated. It holds only what is needed
+  to derive or unwrap the vault key and locate the nonce.
+- The **manifest** is encrypted and contains the key material.
 
-- fingerprint
-- user IDs
-- algorithm
-- key length
-- creation and expiry time
-- revoked state
-- private key availability
-- trust level
-- user context fields: `label`, `purpose`, `platform`, `notes`
+Validation rejects unsafe input: base64 fields are checked, nonce length is
+fixed, KDF values are bounded, and fingerprints are normalized. The on-disk
+frame is described under [Security](security.md).
 
-The context fields are not part of GPG itself. They come from the local SQLite metadata store.
+## `AppConfig`
 
-### `message.py`
+Locale, appearance, cipher, KDF profile, clipboard clear timeout, backup
+reminder interval, accessibility options, the pinned GPG binary
+([startup](startup.md)), and audit settings. Passphrases are never part of it.
 
-This file defines result objects for:
-
-- encryption
-- decryption
-- signing
-- verification
-
-These models keep the service API simple and stable for the UI layer.
-
-### `vault.py`
-
-This file defines the vault structure:
-
-- `CipherAlgorithm`
-- `CipherParams`
-- `KDFFields`
-- `VaultHeader`
-- `VaultKeyEntry`
-- `VaultManifest`
-
-The split is important:
-
-- the header is unencrypted but authenticated
-- the manifest is encrypted and contains the actual key material
-
-The models also defend against unsafe input:
-
-- base64 fields are validated
-- nonce length is checked
-- KDF values are bounded
-- fingerprints are normalized and validated
-
-### `config.py`
-
-`AppConfig` stores non-secret application settings like:
-
-- locale
-- selected cipher
-- KDF profile
-- clipboard timeout
-- accessibility options
-- trusted GPG binary pin
-- audit settings
-
-Passphrases are not part of this model.
-
-## Trust Boundary
-
-The project uses the models as a trust boundary.
-
-If raw data comes from:
-
-- GPG output
-- TOML config
-- vault files
-- user input
-
-it should become a validated model before the rest of the app depends on it.
+---
+[Docs home](index.md) · Related: [Services](services.md) · [Security](security.md) · [Storage](storage.md)

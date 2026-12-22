@@ -1,75 +1,67 @@
-# Security Modules
+---
+title: Security modules
+---
 
-The security code lives in `src/gpg_meister/security`.
+# Security modules
 
-These modules are independent of Qt. They focus on sensitive bytes, key derivation, authenticated encryption, and vault framing rules.
+`src/gpg_meister/security` holds the cryptographic primitives. It has no Qt,
+GnuPG, or UI dependency, so it can be tested in isolation. Library exceptions
+are wrapped in the classes from `errors.py` before they leave the package.
 
-## `secure_bytes.py`
+For what these primitives defend against, see the [threat model](threat-model.md).
+To report a vulnerability, see the
+[security policy](https://github.com/arn-c0de/GPG-Meister/blob/main/SECURITY.md).
 
-`SecureBytes` is a short-lived container for sensitive data.
+| Module | Purpose |
+| --- | --- |
+| `secure_bytes.py` | Short-lived buffer for secrets |
+| `kdf.py` | Argon2id key derivation |
+| `aead.py` | Authenticated encryption |
+| `vault_format.py` | Binary vault frame |
+| `vault_keyslots.py` | Key slots for version 3 vaults ([smartcards](smartcard.md#vaults-with-a-smartcard-slot)) |
+| `key_unlock.py` | Wrapping a local key's passphrase per unlock method ([security keys](security-key.md)) |
+| `password_policy.py` | Strength feedback for the vault master passphrase |
 
-It provides:
+## `SecureBytes`
 
-- a writable in-memory buffer
-- best-effort `mlock` on supported systems
-- zeroization on close
-- context-manager usage
-- no pickling
+A writable in-memory buffer used as a context manager. It is zeroized on close,
+locked with `mlock` where the system supports it, and cannot be pickled.
 
-Important limitation:
+**Limitation:** Python cannot guarantee that no copy of a secret remains inside
+CPython or a third-party library. `SecureBytes` shortens the exposure window; it
+does not eliminate it.
 
-Python cannot guarantee perfect secret handling because copies may still exist inside CPython or third-party libraries. The implementation reduces the exposure window where possible.
+## Key derivation (`kdf.py`)
 
-## `kdf.py`
+Derives vault keys with Argon2id into a `SecureBytes`. Parameters are validated
+before use, here and again in the [models](models.md), and salts are random. The
+default is the high-memory profile; a benchmark helper supports profile tuning.
 
-This module derives vault keys with Argon2id.
+## Authenticated encryption (`aead.py`)
 
-Main features:
+Supports `chacha20-poly1305` (default) and `aes-256-gcm` through
+`generate_nonce()`, `encrypt()`, and `decrypt()`.
 
-- validates KDF parameters before use
-- generates random salts
-- derives a fixed-length key into `SecureBytes`
-- supports simple benchmarking for profile tuning
+Every decryption failure returns the same generic error, so a caller cannot tell
+whether the passphrase, the ciphertext, or the header was wrong.
 
-The current default is still the high-memory profile from the model layer.
+## Vault frame (`vault_format.py`)
 
-## `aead.py`
+```
+magic "GPGV" | version byte | header length | header JSON | ciphertext length | ciphertext
+```
 
-This module performs authenticated encryption with associated data.
+- Version 2 derives the payload key from the master passphrase. Version 3
+  encrypts with a random key stored once per unlock method.
+- The header is canonical JSON and is passed verbatim as AEAD associated data,
+  so any change to it breaks decryption.
+- Header and ciphertext sizes are capped, and oversized input is rejected before
+  it is read.
+- Trailing bytes are not allowed.
 
-Supported ciphers:
+The models behind the header and manifest are described under
+[Models](models.md#vault-models); the export and import workflow is under
+[Services](services.md#vault_servicepy).
 
-- `chacha20-poly1305`
-- `aes-256-gcm`
-
-The API is intentionally small:
-
-- `generate_nonce()`
-- `encrypt(...)`
-- `decrypt(...)`
-
-All decryption failures return the same generic error message. This avoids leaking whether the passphrase, ciphertext, or header was wrong.
-
-## `vault_format.py`
-
-This file defines the binary vault frame.
-
-Main protections:
-
-- fixed magic bytes
-- explicit version byte
-- canonical JSON header
-- strict size limits for header and ciphertext
-- validation on unpack
-- no trailing bytes allowed
-
-The header bytes are reused as AEAD associated data, so header tampering is detected during decryption.
-
-## Implementation Notes
-
-The implementation includes defense-in-depth beyond the architecture sketch:
-
-- KDF bounds are enforced twice: in models and in runtime helpers.
-- vault reads reject oversized payloads early.
-- decryption does not expose detailed failure reasons.
-- sensitive data stays in small helper types where possible.
+---
+[Docs home](index.md) · Related: [Services](services.md) · [Storage](storage.md) · [Startup](startup.md)

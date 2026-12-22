@@ -41,8 +41,9 @@ unlock slots, in metadata.sqlite3:
 ```
 
 Both slots yield the same passphrase, so adding or removing an unlock method
-never touches the key itself. It is the same construction version 3 vaults use
-for their file key.
+never touches the key itself. It is the same construction
+[version 3 vaults](smartcard.md#vaults-with-a-smartcard-slot) use for their file
+key. The slots are stored in the [metadata database](storage.md#metadata-database-metadata_storepy).
 
 The token's 32 bytes come from the WebAuthn `prf` extension (CTAP2
 `hmac-secret` underneath): the same credential and the same salt return the same
@@ -87,6 +88,10 @@ lives in `metadata.sqlite3`, so back that file up along with your keys.
 The Decrypt tab grows a **Decrypt with security key…** button as soon as any key
 in the keyring is enrolled. It asks for the PIN, waits for a touch, and decrypts.
 
+Signing, *Encrypt and sign*, folder decryption, and vault export offer the same for
+an enrolled key. The emergency passphrase can be typed into any of their ordinary
+passphrase fields.
+
 Touching blocks for up to about thirty seconds. That work runs on a background
 thread, so the window stays responsive; a token that is never touched reports
 `OPERATION_DENIED`, which GPG Meister translates to "the token was not touched
@@ -125,3 +130,6 @@ On Linux the token is reached through `/dev/hidraw*`, which needs the FIDO udev
 rules — usually shipped by the `libfido2` package. Without them the token is
 present but unreadable; GPG Meister says so and names the rules, rather than
 reporting "no token found".
+
+---
+[Docs home](index.md) · Related: [Smartcards and YubiKeys](smartcard.md) · [Services](services.md) · [Security](security.md)
