@@ -4,16 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QObject, QThreadPool, Signal
+from PySide6.QtCore import QObject, Signal
 
 from gpg_meister.models.key_info import KeyAlgorithm, KeyInfo
 from gpg_meister.security.password_policy import assess
 from gpg_meister.security.secure_bytes import SecureBytes, secure_from_text
 from gpg_meister.services.key_service import KeyService
-from gpg_meister.ui.worker import Worker
+from gpg_meister.ui.operation_viewmodel import OperationViewModel, secure_typed_passphrase
 
 
-class KeyCreateViewModel(QObject):
+class KeyCreateViewModel(OperationViewModel):
     """Manages form state and calls KeyService.create() in a background thread.
 
     Signals
@@ -25,9 +25,6 @@ class KeyCreateViewModel(QObject):
     form_valid_changed    True when all fields are valid enough to submit.
     """
 
-    operation_succeeded: Signal = Signal(object)
-    operation_failed: Signal = Signal(str)
-    loading_changed: Signal = Signal(bool)
     passphrase_strength: Signal = Signal(str)
     form_valid_changed: Signal = Signal(bool)
     touch_requested: Signal = Signal()
@@ -35,7 +32,6 @@ class KeyCreateViewModel(QObject):
     def __init__(self, key_service: KeyService, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._svc = key_service
-        self._pool = QThreadPool.globalInstance()
 
         self.name = ""
         self.email = ""
@@ -149,13 +145,8 @@ class KeyCreateViewModel(QObject):
         if not self._is_valid():
             return
         self.loading_changed.emit(True)
-        _do = self._token_job() if self._use_token else self._passphrase_job()
-
-        w = Worker(_do)
-        w.signals.result.connect(self._on_success)
-        w.signals.error.connect(self._on_error)
-        w.signals.finished.connect(self._on_finished)
-        self._pool.start(w)
+        job = self._token_job() if self._use_token else self._passphrase_job()
+        self._run(job, expect=KeyInfo)
 
     def _secure_passphrase(self) -> SecureBytes:
         """Move the typed passphrase into a wiped buffer, clearing the strings.
@@ -163,9 +154,7 @@ class KeyCreateViewModel(QObject):
         Done on the UI thread and before the worker starts, so neither the
         ``str`` nor the intermediate ``bytes`` is captured by the closure.
         """
-        from gpg_meister.security.password_policy import normalise_passphrase
-
-        secure = secure_from_text(normalise_passphrase(self._passphrase.strip()))
+        secure = secure_typed_passphrase(self._passphrase)
         self._passphrase = ""
         self._confirm = ""
         return secure
@@ -219,13 +208,3 @@ class KeyCreateViewModel(QObject):
                         fallback.close()
 
         return _do
-
-    def _on_success(self, key: object) -> None:
-        if isinstance(key, KeyInfo):
-            self.operation_succeeded.emit(key)
-
-    def _on_error(self, msg: str) -> None:
-        self.operation_failed.emit(msg)
-
-    def _on_finished(self) -> None:
-        self.loading_changed.emit(False)

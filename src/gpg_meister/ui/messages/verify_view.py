@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 from gpg_meister.models.message import VerifyResult
 from gpg_meister.ui.messages.verify_viewmodel import VerifyViewModel
 from gpg_meister.ui.qt_helpers import busy_bar, error_label
+from gpg_meister.ui.theme import COLOR_ERROR, COLOR_OK, COLOR_WARN, text_style
 
 
 class VerifyView(QWidget):
@@ -127,8 +128,8 @@ class VerifyView(QWidget):
                 self.tr("Signature VALID")
                 + f"\nSigner: {signer}\nSigned at: {date_str}{trust_line}"
             )
-            color = "#cc6600" if untrusted else "#006600"
-            self._result_label.setStyleSheet(f"color: {color}; font-weight: bold;")
+            color = COLOR_WARN if untrusted else COLOR_OK
+            self._result_label.setStyleSheet(text_style(color, bold=True))
         else:
             from gpg_meister.models.message import SignatureStatus
 
@@ -151,7 +152,7 @@ class VerifyView(QWidget):
             self._result_label.setText(
                 messages.get(result.signature_status, self.tr("Signature INVALID"))
             )
-            self._result_label.setStyleSheet("color: #cc0000; font-weight: bold;")
+            self._result_label.setStyleSheet(text_style(COLOR_ERROR, bold=True))
         self._result_label.show()
 
     def _on_error(self, msg: str) -> None:

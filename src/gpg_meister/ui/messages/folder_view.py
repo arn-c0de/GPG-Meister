@@ -23,7 +23,8 @@ from gpg_meister.models.key_info import KeyInfo
 from gpg_meister.services.folder_service import ENCRYPTED_FOLDER_SUFFIX, FolderDecryptResult
 from gpg_meister.services.key_unlock_service import KeyUnlockService
 from gpg_meister.ui.messages.folder_viewmodel import FolderViewModel
-from gpg_meister.ui.qt_helpers import busy_bar, error_label
+from gpg_meister.ui.qt_helpers import busy_bar, error_label, fill_key_combo
+from gpg_meister.ui.theme import COLOR_OK, text_style
 from gpg_meister.ui.widgets.passphrase_field import PassphraseField
 from gpg_meister.ui.widgets.token_unlock_dialog import request_token_secret, token_backed_keys
 
@@ -72,7 +73,7 @@ class FolderView(QWidget):
         root.addWidget(self._error_label)
         self._status_label = QLabel()
         self._status_label.setWordWrap(True)
-        self._status_label.setStyleSheet("color: #006600;")
+        self._status_label.setStyleSheet(text_style(COLOR_OK))
         self._status_label.hide()
         root.addWidget(self._status_label)
         root.addStretch()
@@ -179,10 +180,9 @@ class FolderView(QWidget):
     def _on_keys_loaded(self, keys: list[KeyInfo]) -> None:
         self._token_keys = token_backed_keys(self._unlock, keys) if self._unlock else []
         self._btn_token.setVisible(bool(self._token_keys))
-        self._recip_combo.clear()
-        for key in keys:
-            if not (key.is_revoked or key.is_expired):
-                self._recip_combo.addItem(key.display_label, key.fingerprint)
+        fill_key_combo(
+            self._recip_combo, [k for k in keys if not (k.is_revoked or k.is_expired)]
+        )
 
     def _on_mode_changed(self) -> None:
         with_key = self._mode_key.isChecked()
@@ -219,10 +219,11 @@ class FolderView(QWidget):
             return
         recipient: str | None = None
         if self._mode_key.isChecked():
-            recipient = self._recip_combo.currentData()
-            if not recipient:
+            key = self._recip_combo.currentData()
+            if not isinstance(key, KeyInfo):
                 self._on_error("Choose a recipient key.")
                 return
+            recipient = key.fingerprint
             if not self._verify_check.isChecked():
                 self._on_error("Confirm that you have verified the recipient key.")
                 return

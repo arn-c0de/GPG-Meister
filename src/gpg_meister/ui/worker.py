@@ -7,7 +7,7 @@ from collections.abc import Callable
 from threading import Lock
 from typing import Any
 
-from PySide6.QtCore import QObject, QRunnable, QTimer, Signal
+from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Signal
 
 from gpg_meister.ui.errors.error_catalog import message_for_exception
 
@@ -81,3 +81,21 @@ class Worker(QRunnable):
             self._result = None
             self._has_result = False
             return result
+
+
+def start_worker(
+    fn: Callable[[], Any],
+    *,
+    on_result: Callable[[Any], object] | None = None,
+    on_error: Callable[[str], object] | None = None,
+    on_finished: Callable[[], object] | None = None,
+) -> None:
+    """Run ``fn`` on the global thread pool and deliver its outcome to the slots."""
+    worker = Worker(fn)
+    if on_result is not None:
+        worker.signals.result.connect(on_result)
+    if on_error is not None:
+        worker.signals.error.connect(on_error)
+    if on_finished is not None:
+        worker.signals.finished.connect(on_finished)
+    QThreadPool.globalInstance().start(worker)

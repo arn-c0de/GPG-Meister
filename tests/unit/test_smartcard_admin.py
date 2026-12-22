@@ -10,7 +10,7 @@ from gpg_meister.models.smartcard import CardPin, CardSlot
 from gpg_meister.security.secure_bytes import SecureBytes
 from gpg_meister.services.card_scripts import PromptScript
 from gpg_meister.services.errors import GPGCardError, GPGCardPinError
-from gpg_meister.services.gpg_service import CardStatusOutput, PromptRun
+from gpg_meister.services.gpg_process import CardStatusOutput, PromptRun
 from gpg_meister.services.smartcard_service import SmartcardService
 
 YUBIKEY_AID = "D2760001240103040006123456780000"

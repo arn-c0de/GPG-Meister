@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
-from gpg_meister.models.key_info import KeyAlgorithm, KeyInfo, KeyStorage
+from gpg_meister.models.key_info import KeyStorage
 from gpg_meister.models.smartcard import (
     GENERIC_CARD_NAME,
     YUBIKEY_NAME,
@@ -12,6 +10,7 @@ from gpg_meister.models.smartcard import (
     parse_aid,
     parse_card_status,
 )
+from tests.helpers import make_key
 
 YUBIKEY_AID = "D2760001240103040006123456780000"
 NITROKEY_AID = "D276000124010304000F987654320000"
@@ -39,17 +38,6 @@ fpr:{FPR_SIG}:{FPR_ENC}::
 fprtime:1700000000:1700000000:0:
 """
 
-
-def _key(**overrides: object) -> KeyInfo:
-    base: dict[str, object] = {
-        "fingerprint": "A" * 40,
-        "user_ids": ("Jane <jane@example.org>",),
-        "algorithm": KeyAlgorithm.EDDSA,
-        "length": 255,
-        "created_at": datetime(2026, 1, 1, tzinfo=UTC),
-    }
-    base.update(overrides)
-    return KeyInfo(**base)  # type: ignore[arg-type]
 
 
 # --------------------------------------------------------------------- AID
@@ -131,7 +119,7 @@ def test_parse_card_status_survives_a_card_with_no_keys() -> None:
 
 
 def test_key_on_token_reports_smartcard_storage() -> None:
-    key = _key(has_private_key=True, is_stub=True, card_serial=YUBIKEY_AID)
+    key = make_key(has_private_key=True, is_stub=True, card_serial=YUBIKEY_AID)
 
     assert key.storage is KeyStorage.SMARTCARD
     assert key.is_on_smartcard
@@ -139,8 +127,8 @@ def test_key_on_token_reports_smartcard_storage() -> None:
 
 
 def test_local_and_public_keys_are_not_smartcard_keys() -> None:
-    local = _key(has_private_key=True)
-    public = _key()
+    local = make_key(has_private_key=True)
+    public = make_key()
 
     assert local.storage is KeyStorage.LOCAL
     assert local.storage_label == "Local"
@@ -151,7 +139,7 @@ def test_local_and_public_keys_are_not_smartcard_keys() -> None:
 
 def test_stub_without_a_serial_is_offline_not_smartcard() -> None:
     """A `#` stub means "secret key not here" — claiming a token would mislead."""
-    key = _key(has_private_key=True, is_stub=True)
+    key = make_key(has_private_key=True, is_stub=True)
 
     assert key.storage is KeyStorage.OFFLINE
     assert not key.is_on_smartcard

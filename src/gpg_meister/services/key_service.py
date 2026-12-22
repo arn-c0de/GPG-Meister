@@ -8,13 +8,13 @@ Sits between the UI layer and `gpg_service`, adding:
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from enum import StrEnum
 
 from gpg_meister.models.key_info import KeyAlgorithm, KeyInfo
 from gpg_meister.security.secure_bytes import SecureBytes
-from gpg_meister.services.errors import GPGKeyNotFoundError, ServiceError
+from gpg_meister.services.errors import ServiceError
 from gpg_meister.services.gpg_service import GPGService
 from gpg_meister.services.key_unlock_service import KeyUnlockService
 from gpg_meister.services.validation import validate_fingerprint
@@ -23,6 +23,7 @@ from gpg_meister.storage.audit_log import (
     OUTCOME_OK,
     OUTCOME_WARNING,
     AuditLog,
+    audit_failure,
 )
 from gpg_meister.storage.metadata_store import MetadataStore
 
@@ -125,7 +126,7 @@ class KeyService:
         platform: str | None = None,
         notes: str | None = None,
     ) -> KeyInfo:
-        try:
+        with audit_failure(self._audit, "key_generated", algorithm=algorithm.value):
             fp = self._gpg.generate_key(
                 name=name,
                 email=email,
@@ -134,14 +135,6 @@ class KeyService:
                 expiry=expiry,
                 passphrase=passphrase,
             )
-        except Exception as exc:
-            self._audit.emit(
-                "key_generated",
-                outcome=OUTCOME_FAILED,
-                algorithm=algorithm.value,
-                reason=type(exc).__name__,
-            )
-            raise
         self._audit.emit(
             "key_generated",
             outcome=OUTCOME_OK,
@@ -177,7 +170,7 @@ class KeyService:
         """
         if self._unlock is None:
             raise ServiceError("hardware-token unlock is not available")
-        try:
+        with audit_failure(self._audit, "key_generated", algorithm=algorithm.value):
             fp = self._unlock.create_key_with_token(
                 name=name,
                 email=email,
@@ -188,14 +181,6 @@ class KeyService:
                 emergency_passphrase=emergency_passphrase,
                 on_touch=on_touch,
             )
-        except Exception as exc:
-            self._audit.emit(
-                "key_generated",
-                outcome=OUTCOME_FAILED,
-                algorithm=algorithm.value,
-                reason=type(exc).__name__,
-            )
-            raise
         self._audit.emit(
             "key_generated",
             outcome=OUTCOME_OK,
@@ -238,20 +223,12 @@ class KeyService:
         passphrase: SecureBytes | None = None,
     ) -> None:
         fp = validate_fingerprint(fingerprint)
-        try:
+        with audit_failure(self._audit, "key_deleted", fingerprint=fp):
             self._gpg.delete_key(
                 fp,
                 including_secret=including_secret,
                 passphrase=passphrase,
             )
-        except Exception as exc:
-            self._audit.emit(
-                "key_deleted",
-                outcome=OUTCOME_FAILED,
-                fingerprint=fp,
-                reason=type(exc).__name__,
-            )
-            raise
         self._audit.emit(
             "key_deleted",
             outcome=OUTCOME_OK,
@@ -284,11 +261,8 @@ class KeyService:
         if header_count > MAX_PUBLIC_KEY_IMPORT_COUNT:
             raise ValueError("too many keys in one import batch")
         rows = self._gpg.scan_keys(armored)
-        existing_pub = {k.fingerprint for k in self.list_keys()}
-        existing_secret = {
-            k.fingerprint
-            for k in self._gpg.list_keys(secret=True)
-        }
+        # fingerprint -> whether the private half is here too
+        existing = {k.fingerprint: k.has_private_key for k in self._gpg.list_keys()}
 
         entries: list[ImportPlanEntry] = []
         for row in rows:
@@ -297,9 +271,9 @@ class KeyService:
                 continue
             uids = tuple(row.get("uids", []))
             has_priv = "sec" in str(row.get("type", ""))
-            if fp in existing_secret:
+            if existing.get(fp):
                 conflict = ImportConflict.ALREADY_HAS_PRIVATE
-            elif fp in existing_pub:
+            elif fp in existing:
                 conflict = ImportConflict.ALREADY_PRESENT
             else:
                 conflict = ImportConflict.NEW
@@ -319,15 +293,8 @@ class KeyService:
         armored = _validate_public_import_blob(armored)
         planned_fingerprints = {entry.fingerprint for entry in self.plan_import(armored)}
         existing = {key.fingerprint for key in self._gpg.list_keys()}
-        try:
+        with audit_failure(self._audit, "key_imported"):
             fps = self._gpg.import_key(armored)
-        except Exception as exc:
-            self._audit.emit(
-                "key_imported",
-                outcome=OUTCOME_FAILED,
-                reason=type(exc).__name__,
-            )
-            raise
         retained_fps: list[str] = []
         for fp in fps:
             if fp in planned_fingerprints:
@@ -349,16 +316,8 @@ class KeyService:
 
     def export_private(self, fingerprint: str, passphrase: SecureBytes) -> str:
         fp = validate_fingerprint(fingerprint)
-        try:
+        with audit_failure(self._audit, "key_exported_private", fingerprint=fp):
             armored = self._gpg.export_private_key(fp, passphrase)
-        except Exception as exc:
-            self._audit.emit(
-                "key_exported_private",
-                outcome=OUTCOME_FAILED,
-                fingerprint=fp,
-                reason=type(exc).__name__,
-            )
-            raise
         self._audit.emit(
             "key_exported_private",
             outcome=OUTCOME_OK,
@@ -367,18 +326,6 @@ class KeyService:
         return armored
 
     # ---------------------------------------------------------------- helpers
-
-    def collect_user_ids(self, fingerprints: Iterable[str]) -> dict[str, tuple[str, ...]]:
-        """Map each fingerprint to its user IDs. Useful for the recipient panel
-        (planv2.md §14.2). Raises if any fingerprint is unknown."""
-        result: dict[str, tuple[str, ...]] = {}
-        for fp in fingerprints:
-            try:
-                info = self.find(fp)
-            except GPGKeyNotFoundError as exc:
-                raise GPGKeyNotFoundError(str(exc)) from exc
-            result[info.fingerprint] = info.user_ids
-        return result
 
     def set_favorite(self, fingerprint: str, favorite: bool) -> None:
         fp = validate_fingerprint(fingerprint)

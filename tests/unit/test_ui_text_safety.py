@@ -9,7 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QLabel
 
-from gpg_meister.models.key_info import KeyAlgorithm, KeyInfo, TrustLevel
+from gpg_meister.models.key_info import KeyInfo
 from gpg_meister.models.vault import VaultKeyEntry
 from gpg_meister.services.vault_service import VaultPreview
 from gpg_meister.ui.keys.first_launch_wizard import _ConfirmPage
@@ -17,17 +17,11 @@ from gpg_meister.ui.keys.key_detail_view import KeyDetailView
 from gpg_meister.ui.messages.encrypt_view import _RecipientCard
 from gpg_meister.ui.vault.vault_import_view import _SelectPage
 from gpg_meister.ui.widgets.warning_banner import WarningBanner
+from tests.helpers import make_key
 
 
 def _key_info(uid: str) -> KeyInfo:
-    return KeyInfo(
-        fingerprint="A" * 40,
-        user_ids=(uid,),
-        algorithm=KeyAlgorithm.EDDSA,
-        length=255,
-        created_at=datetime(2026, 1, 1, tzinfo=UTC),
-        trust=TrustLevel.UNKNOWN,
-    )
+    return make_key(user_ids=(uid,))
 
 
 def _vault_preview(description: str) -> VaultPreview:

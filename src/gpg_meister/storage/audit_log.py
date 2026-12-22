@@ -35,7 +35,7 @@ import logging
 import os
 import sys
 import threading
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
@@ -92,6 +92,7 @@ __all__ = [
     "FORBIDDEN_KEYS",
     "AuditLog",
     "AuditLogError",
+    "audit_failure",
     "emit_best_effort",
     "verify_chain",
 ]
@@ -327,6 +328,20 @@ class AuditLog:
         if last is None:
             return None, 0
         return hashlib.sha256(last).hexdigest(), _seq_after(last)
+
+
+@contextlib.contextmanager
+def audit_failure(audit: AuditLog, event: str, **payload: Any) -> Iterator[None]:
+    """Record ``event`` as failed, with the exception type, if the block raises.
+
+    The exception always propagates. Success is left to the caller, which knows
+    what there is to say about it.
+    """
+    try:
+        yield
+    except Exception as exc:
+        audit.emit(event, outcome=OUTCOME_FAILED, reason=type(exc).__name__, **payload)
+        raise
 
 
 def emit_best_effort(

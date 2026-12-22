@@ -159,9 +159,6 @@ class SmartcardService:
         """Keys in the keyring whose private half lives on a hardware token."""
         return [key for key in self._gpg.list_keys(secret=True) if key.is_on_smartcard]
 
-    def has_card_keys(self) -> bool:
-        return bool(self.card_keys())
-
     # ---------------------------------------------------------------------- sync
 
     def sync(self) -> CardSyncResult:

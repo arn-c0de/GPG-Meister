@@ -14,14 +14,15 @@ from PySide6.QtWidgets import (
 )
 
 from gpg_meister.security.password_policy import PasswordStrength, assess
+from gpg_meister.ui.theme import COLOR_ERROR, COLOR_OK, text_style
 
 # Strength → (progress-bar value, label, stylesheet). Module-level so it is not
 # rebuilt on every keystroke.
 _STRENGTH_DISPLAY: dict[PasswordStrength, tuple[int, str, str]] = {
-    PasswordStrength.REJECTED: (1, "Too weak", "color: #cc0000"),
+    PasswordStrength.REJECTED: (1, "Too weak", text_style(COLOR_ERROR)),
     PasswordStrength.WEAK: (2, "Weak", "color: #dd6600"),
     PasswordStrength.ACCEPTABLE: (3, "Acceptable", "color: #aaaa00"),
-    PasswordStrength.STRONG: (4, "Strong", "color: #006600"),
+    PasswordStrength.STRONG: (4, "Strong", text_style(COLOR_OK)),
 }
 
 

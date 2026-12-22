@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import contextlib
 import weakref
+from collections.abc import Callable, Iterable
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont, QFontDatabase
-from PySide6.QtWidgets import QApplication, QLabel, QProgressBar, QTableWidgetItem
+from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QProgressBar, QTableWidgetItem
 
 from gpg_meister.models.key_info import KeyInfo
+from gpg_meister.ui.theme import COLOR_ERROR, text_style
 
 _MONOSPACE_CANDIDATES = ("Cascadia Code", "Fira Code", "Consolas", "Courier New", "Monospace")
 
@@ -43,7 +45,7 @@ def read_only_cell(text: str) -> QTableWidgetItem:
 def error_label(*, word_wrap: bool = True) -> QLabel:
     """A hidden, red-text label for displaying error messages."""
     lbl = QLabel()
-    lbl.setStyleSheet("color: #cc0000;")
+    lbl.setStyleSheet(text_style(COLOR_ERROR))
     if word_wrap:
         lbl.setWordWrap(True)
     lbl.hide()
@@ -59,6 +61,21 @@ def signing_key_label(key: KeyInfo) -> str:
     if key.is_on_smartcard:
         return f"{key.display_label} — {key.storage_label}"
     return key.display_label
+
+
+def fill_key_combo(
+    combo: QComboBox,
+    keys: Iterable[KeyInfo],
+    *,
+    label: Callable[[KeyInfo], str] = lambda key: key.display_label,
+) -> None:
+    """Reload a key picker without quietly dropping the key the user chose."""
+    selected = combo.currentData()
+    combo.clear()
+    for key in keys:
+        combo.addItem(label(key), key)
+        if isinstance(selected, KeyInfo) and selected.fingerprint == key.fingerprint:
+            combo.setCurrentIndex(combo.count() - 1)
 
 
 _reduce_motion = False

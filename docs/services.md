@@ -11,12 +11,15 @@ user-facing messages.
 
 | Module | Role |
 | --- | --- |
-| `gpg_service.py` | Adapter around GnuPG; the only place GPG subprocesses are built |
+| `gpg_service.py` | Adapter around GnuPG; the only place GPG commands are built |
+| `gpg_process.py` | Starts GnuPG in a clean environment and serves its pipes |
+| `gpg_parsing.py` | Turns raw GnuPG output into models and errors |
 | `validation.py` | Input checks applied before any value reaches GPG |
 | `key_service.py` | Key lifecycle with audit logging and metadata |
 | `message_service.py` | Encrypt, decrypt, sign, verify |
 | `folder_service.py` | Encrypt and decrypt whole folders |
 | `vault_service.py` | Vault export and import |
+| `vault_crypto.py` | Encrypts vault payloads, recovers keys from passphrase slots |
 | `smartcard_service.py`, `card_scripts.py` | OpenPGP cards: detection, linking, card management ([smartcards](smartcard.md)) |
 | `fido_service.py`, `key_unlock_service.py` | FIDO2 tokens as an unlock method for a local key ([security keys](security-key.md)) |
 | `config_service.py` | Load and save `AppConfig` |

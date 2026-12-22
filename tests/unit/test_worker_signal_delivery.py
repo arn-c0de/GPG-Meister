@@ -7,9 +7,9 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QDialogButtonBox
+from PySide6.QtWidgets import QDialogButtonBox
 
-from gpg_meister.models.key_info import KeyAlgorithm, KeyInfo
+from gpg_meister.models.key_info import KeyInfo
 from gpg_meister.models.message import (
     DecryptResult,
     EncryptResult,
@@ -24,14 +24,11 @@ from gpg_meister.ui.messages.encrypt_viewmodel import EncryptViewModel
 from gpg_meister.ui.messages.sign_viewmodel import SignViewModel
 from gpg_meister.ui.messages.verify_viewmodel import VerifyViewModel
 from gpg_meister.ui.vault.vault_export_viewmodel import VaultExportViewModel
-
-
-def _app() -> QApplication:
-    return QApplication.instance() or QApplication([])
+from tests.helpers import make_key, qt_app
 
 
 def _pump_until(predicate: object, timeout: float = 2.0) -> None:
-    app = _app()
+    app = qt_app()
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         app.processEvents()
@@ -42,14 +39,7 @@ def _pump_until(predicate: object, timeout: float = 2.0) -> None:
 
 
 def _key(fingerprint: str = "A" * 40) -> KeyInfo:
-    return KeyInfo(
-        fingerprint=fingerprint,
-        user_ids=("Alice <alice@example.com>",),
-        algorithm=KeyAlgorithm.EDDSA,
-        length=255,
-        created_at=datetime(2026, 1, 1, tzinfo=UTC),
-        has_private_key=True,
-    )
+    return make_key(fingerprint, has_private_key=True)
 
 
 class _FakeKeyService:
@@ -108,7 +98,7 @@ class _FakeVaultService:
 
 
 def test_key_create_dialog_emits_created_signal() -> None:
-    _app()
+    qt_app()
     dlg = KeyCreateDialog(_FakeKeyService())
     created: list[KeyInfo] = []
     dlg.key_created.connect(created.append)
@@ -132,7 +122,7 @@ def test_key_create_dialog_emits_created_signal() -> None:
 
 
 def test_key_create_dialog_surfaces_background_errors() -> None:
-    _app()
+    qt_app()
     dlg = KeyCreateDialog(_FailingKeyService())
 
     dlg._name_field.setText("Alice")

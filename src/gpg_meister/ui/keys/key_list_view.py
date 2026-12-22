@@ -28,6 +28,7 @@ from gpg_meister.ui.keys.key_detail_view import KeyDetailView
 from gpg_meister.ui.keys.key_list_viewmodel import KeyListViewModel
 from gpg_meister.ui.keys.public_key_import_view import PublicKeyImportDialog
 from gpg_meister.ui.qt_helpers import busy_bar, error_label, read_only_cell
+from gpg_meister.ui.theme import COLOR_MUTED, COLOR_OK, text_style
 
 _COL_FAV = 0
 _COL_UID = 1
@@ -106,7 +107,7 @@ class KeyListView(QWidget):
         toolbar.addWidget(self._btn_smartcard)
         toolbar.addStretch()
         self._card_status = QLabel()
-        self._card_status.setStyleSheet("color: #666666;")
+        self._card_status.setStyleSheet(text_style(COLOR_MUTED))
         self._card_status.setVisible(self._vm.smartcard_service is not None)
         toolbar.addWidget(self._card_status)
         toolbar.addWidget(self._btn_refresh)
@@ -305,14 +306,14 @@ class KeyListView(QWidget):
                 result.unavailable_reason
                 or "No YubiKey or OpenPGP card is currently readable."
             )
-            self._card_status.setStyleSheet("color: #666666;")
+            self._card_status.setStyleSheet(text_style(COLOR_MUTED))
             return
         self._card_status.setText(f"{result.card.display_name} connected")
         self._card_status.setToolTip(
             "Keys held on this token are marked in the Storage column. "
             "Unlock them with the card PIN instead of a passphrase."
         )
-        self._card_status.setStyleSheet("color: #006600;")
+        self._card_status.setStyleSheet(text_style(COLOR_OK))
 
     def _delete_selected(self) -> None:
         key = self._selected_key()

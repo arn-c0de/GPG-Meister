@@ -10,7 +10,7 @@ import os
 import threading
 
 from gpg_meister.services.card_scripts import PromptScript
-from gpg_meister.services.gpg_service import _answer_prompts, _prompt_keyword
+from gpg_meister.services.gpg_process import answer_prompts, prompt_keyword
 
 
 def _run(script: PromptScript, status_lines: list[bytes]) -> tuple[list[str], dict[str, str]]:
@@ -21,7 +21,7 @@ def _run(script: PromptScript, status_lines: list[bytes]) -> tuple[list[str], di
     outcome: dict[str, str] = {}
 
     thread = threading.Thread(
-        target=_answer_prompts,
+        target=answer_prompts,
         args=(status_r, command_w, script, transcript, outcome),
         daemon=True,
     )
@@ -40,17 +40,17 @@ def _run(script: PromptScript, status_lines: list[bytes]) -> tuple[list[str], di
 
 
 def test_keyword_is_parsed_from_each_prompt_kind() -> None:
-    assert _prompt_keyword(b"[GNUPG:] GET_LINE cardedit.prompt") == "cardedit.prompt"
-    assert _prompt_keyword(b"[GNUPG:] GET_BOOL cardedit.genkeys.replace_keys") == (
+    assert prompt_keyword(b"[GNUPG:] GET_LINE cardedit.prompt") == "cardedit.prompt"
+    assert prompt_keyword(b"[GNUPG:] GET_BOOL cardedit.genkeys.replace_keys") == (
         "cardedit.genkeys.replace_keys"
     )
-    assert _prompt_keyword(b"[GNUPG:] GET_HIDDEN passphrase.enter") == "passphrase.enter"
+    assert prompt_keyword(b"[GNUPG:] GET_HIDDEN passphrase.enter") == "passphrase.enter"
 
 
 def test_non_prompt_status_lines_are_ignored() -> None:
-    assert _prompt_keyword(b"[GNUPG:] CARDCTRL 3 D276000124") is None
-    assert _prompt_keyword(b"gpg: OpenPGP card detected") is None
-    assert _prompt_keyword(b"[GNUPG:] GET_LINE") is None
+    assert prompt_keyword(b"[GNUPG:] CARDCTRL 3 D276000124") is None
+    assert prompt_keyword(b"gpg: OpenPGP card detected") is None
+    assert prompt_keyword(b"[GNUPG:] GET_LINE") is None
 
 
 def test_each_prompt_is_answered_from_its_own_queue() -> None:
@@ -81,7 +81,7 @@ def test_prompts_split_across_reads_are_still_answered() -> None:
     command_r, command_w = os.pipe()
     outcome: dict[str, str] = {}
     thread = threading.Thread(
-        target=_answer_prompts,
+        target=answer_prompts,
         args=(status_r, command_w, script, bytearray(), outcome),
         daemon=True,
     )
@@ -140,7 +140,7 @@ def test_the_status_stream_is_captured_for_diagnosis() -> None:
     command_r, command_w = os.pipe()
     transcript = bytearray()
     thread = threading.Thread(
-        target=_answer_prompts,
+        target=answer_prompts,
         args=(status_r, command_w, script, transcript, {}),
         daemon=True,
     )

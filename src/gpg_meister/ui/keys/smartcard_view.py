@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import Qt, QThreadPool, Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -28,13 +28,21 @@ from gpg_meister.models.smartcard import CardInfo
 from gpg_meister.services.key_service import KeyService
 from gpg_meister.services.smartcard_service import CardSyncResult, SmartcardService
 from gpg_meister.ui.qt_helpers import busy_bar, error_label, monospace_font
-from gpg_meister.ui.worker import Worker
+from gpg_meister.ui.theme import (
+    COLOR_ERROR,
+    COLOR_MUTED,
+    COLOR_OK,
+    COLOR_WARN,
+    set_status,
+    text_style,
+)
+from gpg_meister.ui.worker import start_worker
 
 _SLOT_NAMES = ("Signature key", "Encryption key", "Authentication key")
 
-_COLOR_OK = "color: #006600;"
-_COLOR_WARN = "color: #cc6600;"
-_COLOR_MUTED = "color: #666666;"
+_STYLE_OK = text_style(COLOR_OK)
+_STYLE_WARN = text_style(COLOR_WARN)
+_STYLE_MUTED = text_style(COLOR_MUTED)
 
 
 def _plain_label(text: str, *, style: str = "") -> QLabel:
@@ -54,11 +62,11 @@ def _plain_label(text: str, *, style: str = "") -> QLabel:
 def _retries_text(card: CardInfo) -> tuple[str, str]:
     user, _reset, admin = card.pin_retries
     if user < 0:
-        return "not reported by this card", _COLOR_MUTED
+        return "not reported by this card", _STYLE_MUTED
     if user == 0:
-        return "0 — the PIN is blocked; unblock it with the admin PIN", "color: #cc0000;"
+        return "0 — the PIN is blocked; unblock it with the admin PIN", text_style(COLOR_ERROR)
     admin_part = f", admin PIN: {admin}" if admin >= 0 else ""
-    style = _COLOR_OK if user > 1 else _COLOR_WARN
+    style = _STYLE_OK if user > 1 else _STYLE_WARN
     return f"{user} attempt(s) left{admin_part}", style
 
 
@@ -78,7 +86,6 @@ class SmartcardDialog(QDialog):
         self.setMinimumWidth(560)
         self._svc = smartcard
         self._key_svc = key_service
-        self._pool = QThreadPool.globalInstance()
         self._last_result: CardSyncResult | None = None
         self._build_ui()
         self.refresh()
@@ -105,7 +112,7 @@ class SmartcardDialog(QDialog):
             "Keys stored on a token never leave it. When a message needs such a key, "
             "enter the card PIN where GPG Meister asks for a passphrase, and touch the "
             "token if it requires confirmation.",
-            style=_COLOR_MUTED,
+            style=_STYLE_MUTED,
         )
         layout.addWidget(self._hint)
 
@@ -173,13 +180,12 @@ class SmartcardDialog(QDialog):
         self._btn_refresh.setEnabled(False)
         self._btn_link.setEnabled(False)
 
-        worker = Worker(fn)
-        worker.signals.result.connect(
-            lambda result: self._on_result(result, notify_keyring=notify_keyring)
+        start_worker(
+            fn,
+            on_result=lambda result: self._on_result(result, notify_keyring=notify_keyring),
+            on_error=self._on_error,
+            on_finished=self._on_finished,
         )
-        worker.signals.error.connect(self._on_error)
-        worker.signals.finished.connect(self._on_finished)
-        self._pool.start(worker)
 
     def _open_import_dialog(self) -> None:
         if self._key_svc is None:
@@ -254,12 +260,12 @@ class SmartcardDialog(QDialog):
             button.setEnabled(card is not None)
         if card is None:
             self._headline.setText("No smartcard detected")
-            self._headline.setStyleSheet(_COLOR_WARN)
+            self._headline.setStyleSheet(_STYLE_WARN)
             if result.unavailable_reason:
                 # GnuPG said something specific — show that instead of a generic
                 # "not found", because the fixes are entirely different.
                 self._details_form.addRow(
-                    "Reason:", _plain_label(result.unavailable_reason, style=_COLOR_WARN)
+                    "Reason:", _plain_label(result.unavailable_reason, style=_STYLE_WARN)
                 )
             else:
                 self._details_form.addRow(
@@ -268,15 +274,14 @@ class SmartcardDialog(QDialog):
                         "Insert your YubiKey or OpenPGP card, then press Refresh. "
                         "If it is plugged in and still not found, check that a smartcard "
                         "daemon (scdaemon / pcscd) is installed and running.",
-                        style=_COLOR_MUTED,
+                        style=_STYLE_MUTED,
                     ),
                 )
             self._btn_import.setEnabled(False)
             self._render_known_card_keys(result)
             return
 
-        self._headline.setText(f"{card.display_name} connected")
-        self._headline.setStyleSheet(_COLOR_OK + " font-weight: bold;")
+        set_status(self._headline, f"{card.display_name} connected", COLOR_OK, bold=True)
 
         self._add_detail("Device:", card.product_name)
         self._add_detail("Serial:", card.short_serial or "—", monospace=True)
@@ -317,33 +322,33 @@ class SmartcardDialog(QDialog):
             )
             row = _plain_label(
                 f"{name}: {fingerprint}\n    {status}",
-                style=_COLOR_OK if in_keyring else _COLOR_WARN,
+                style=_STYLE_OK if in_keyring else _STYLE_WARN,
             )
             row.setFont(monospace_font())
             self._keys_layout.addWidget(row)
 
         if empty:
             self._keys_layout.addWidget(
-                _plain_label("This card carries no OpenPGP keys yet.", style=_COLOR_MUTED)
+                _plain_label("This card carries no OpenPGP keys yet.", style=_STYLE_MUTED)
             )
         elif result.needs_public_key_import:
             hint = "Import the matching public key, then press “Link card keys”."
             if card.url:
                 hint += f" The card points at: {card.url}"
-            self._keys_layout.addWidget(_plain_label(hint, style=_COLOR_MUTED))
+            self._keys_layout.addWidget(_plain_label(hint, style=_STYLE_MUTED))
 
     def _render_known_card_keys(self, result: CardSyncResult) -> None:
         """With no card inserted, still show which keys are known to need one."""
         if not result.keys:
             self._keys_layout.addWidget(
-                _plain_label("No smartcard-backed keys in your keyring.", style=_COLOR_MUTED)
+                _plain_label("No smartcard-backed keys in your keyring.", style=_STYLE_MUTED)
             )
             return
         self._keys_layout.addWidget(
-            _plain_label("Keys in your keyring that need a token:", style=_COLOR_MUTED)
+            _plain_label("Keys in your keyring that need a token:", style=_STYLE_MUTED)
         )
         for key in result.keys:
-            row = _plain_label(f"{key.storage_label} — {key.display_label}", style=_COLOR_MUTED)
+            row = _plain_label(f"{key.storage_label} — {key.display_label}", style=_STYLE_MUTED)
             row.setFont(monospace_font())
             self._keys_layout.addWidget(row)
 

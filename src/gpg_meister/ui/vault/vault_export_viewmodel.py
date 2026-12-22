@@ -10,11 +10,11 @@ from PySide6.QtCore import QObject, Signal
 from gpg_meister.models.kdf_params import KDFProfile, params_for_profile
 from gpg_meister.models.key_info import KeyInfo
 from gpg_meister.models.vault import CipherAlgorithm
-from gpg_meister.security.secure_bytes import SecureBytes, secure_from_text
+from gpg_meister.security.secure_bytes import SecureBytes
 from gpg_meister.services.key_service import KeyService
 from gpg_meister.services.key_unlock_service import KeyUnlockService
 from gpg_meister.services.vault_service import VaultDescriptor, VaultService
-from gpg_meister.ui.operation_viewmodel import OperationViewModel
+from gpg_meister.ui.operation_viewmodel import OperationViewModel, secure_typed_passphrase
 
 
 class VaultExportViewModel(OperationViewModel):
@@ -197,13 +197,6 @@ class VaultExportViewModel(OperationViewModel):
         if secret is not None:
             secret.close()
 
-    def lock_key(self, fp: str) -> None:
-        self._key_passphrases.pop(fp, None)
-        self._discard_secret(fp)
-        if fp in self._unlocked_fps:
-            self._unlocked_fps.discard(fp)
-            self.key_unlock_state_changed.emit(fp, False)
-
     def reset_secrets(self) -> None:
         """Drop every stored passphrase string (best-effort, L7).
 
@@ -246,11 +239,9 @@ class VaultExportViewModel(OperationViewModel):
         desc = self._description
         unlock_fps = list(self._unlock_fps)
 
-        from gpg_meister.security.password_policy import normalise_passphrase
-
         master_secure: SecureBytes | None = None
         if not self.token_only:
-            master_secure = secure_from_text(normalise_passphrase(self._master_passphrase.strip()))
+            master_secure = secure_typed_passphrase(self._master_passphrase)
         self._master_passphrase = ""
         self._confirm_passphrase = ""
 
@@ -258,9 +249,7 @@ class VaultExportViewModel(OperationViewModel):
         gpg_secure: dict[str, SecureBytes] = {}
         for fp in fps:
             if fp in self._key_passphrases:
-                gpg_secure[fp] = secure_from_text(
-                    normalise_passphrase(self._key_passphrases[fp].strip())
-                )
+                gpg_secure[fp] = secure_typed_passphrase(self._key_passphrases[fp])
         # Token-derived passphrases are moved, not copied and not normalised:
         # they are the key's passphrase byte for byte, generated rather than
         # typed, and nothing about them survives here once the worker owns them.

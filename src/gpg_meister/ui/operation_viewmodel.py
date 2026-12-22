@@ -18,7 +18,12 @@ from gpg_meister.models.key_info import KeyInfo
 from gpg_meister.security.password_policy import normalise_passphrase
 from gpg_meister.security.secure_bytes import SecureBytes, secure_from_text
 from gpg_meister.services.key_service import KeyService
-from gpg_meister.ui.worker import Worker
+from gpg_meister.ui.worker import Worker, start_worker
+
+
+def secure_typed_passphrase(text: str) -> SecureBytes:
+    """Wrap a typed passphrase in the trimmed, normalised form keys are created with."""
+    return secure_from_text(normalise_passphrase(text.strip()))
 
 
 def read_passphrase(get_passphrase: Callable[[], str] | None) -> SecureBytes | None:
@@ -27,10 +32,8 @@ def read_passphrase(get_passphrase: Callable[[], str] | None) -> SecureBytes | N
     Returns None when nothing was typed. The plain-string copy is dropped right
     away so it is never captured by a worker closure or kept on a viewmodel (L7).
     """
-    pp_str = get_passphrase().strip() if get_passphrase is not None else ""
-    if not pp_str:
-        return None
-    return secure_from_text(normalise_passphrase(pp_str))
+    text = get_passphrase() if get_passphrase is not None else ""
+    return secure_typed_passphrase(text) if text.strip() else None
 
 
 class OperationViewModel(QObject):
@@ -103,10 +106,7 @@ class OperationViewModel(QObject):
             keys = key_service.list_keys()
             return [k for k in keys if k.has_private_key] if private_only else keys
 
-        worker = Worker(_list)
-        worker.signals.result.connect(self._on_keys)
-        worker.signals.error.connect(self._on_error)
-        self._pool.start(worker)
+        start_worker(_list, on_result=self._on_keys, on_error=self._on_error)
 
     def _on_keys(self, keys: object) -> None:
         if isinstance(keys, list):

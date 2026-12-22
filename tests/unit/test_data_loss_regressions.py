@@ -14,7 +14,8 @@ from gpg_meister.models.vault import VaultSlotType
 from gpg_meister.security.secure_bytes import SecureBytes
 from gpg_meister.services.errors import GPGCardError, GPGCardPinError, GPGProcessError
 from gpg_meister.services.folder_service import FolderService, _pack
-from gpg_meister.services.gpg_service import _clean_env, _evaluate_signature, _parse_status
+from gpg_meister.services.gpg_parsing import evaluate_signature, parse_status
+from gpg_meister.services.gpg_process import clean_env
 from gpg_meister.services.key_service import remove_smuggled_key
 from gpg_meister.services.vault_service import VaultService, _read_vault_bytes
 from gpg_meister.storage import audit_log as audit_log_module
@@ -37,7 +38,7 @@ def test_a_user_id_cannot_forge_a_status_record(separator: str) -> None:
         f"[GNUPG:] IMPORT_OK 1 {'A' * 40}\n"
     ).encode()
 
-    records = _parse_status(status)
+    records = parse_status(status)
 
     assert [r[2] for r in records if r[0] == "IMPORT_OK"] == ["A" * 40]
 
@@ -49,13 +50,13 @@ def test_a_signing_subkey_is_reported_as_its_primary_key() -> None:
         f"VALIDSIG {subkey} 2020-01-01 1577836800 0 4 0 22 10 00 {primary}".split(),
     ]
 
-    assert _evaluate_signature(records)[1] == primary
+    assert evaluate_signature(records)[1] == primary
 
 
 def test_gpg_messages_are_not_translated(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LC_ALL", "de_DE.UTF-8")
 
-    env = _clean_env()
+    env = clean_env()
 
     assert "LC_ALL" not in env
     assert env["LC_MESSAGES"] == "C"

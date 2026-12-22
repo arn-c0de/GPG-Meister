@@ -7,16 +7,7 @@ from gpg_meister.models.key_info import KeyAlgorithm, KeyInfo
 from gpg_meister.services.key_service import KeyService
 from gpg_meister.storage.audit_log import AuditLog
 from gpg_meister.storage.metadata_store import MetadataStore
-
-
-def _key(fingerprint: str) -> KeyInfo:
-    return KeyInfo(
-        fingerprint=fingerprint,
-        user_ids=("Alice <alice@example.org>",),
-        algorithm=KeyAlgorithm.EDDSA,
-        length=255,
-        created_at=datetime(2026, 1, 1, tzinfo=UTC),
-    )
+from tests.helpers import make_key
 
 
 class _FakeGPGService:
@@ -75,7 +66,7 @@ class _FakeGPGService:
 
 
 def test_list_keys_merges_user_context_from_metadata(tmp_path: Path) -> None:
-    key = _key("A" * 40)
+    key = make_key("A" * 40)
     gpg = _FakeGPGService([key])
     metadata = MetadataStore(tmp_path / "meta.sqlite3")
     metadata.upsert_key(
@@ -100,7 +91,7 @@ def test_list_keys_merges_user_context_from_metadata(tmp_path: Path) -> None:
 
 
 def test_update_context_persists_and_returns_enriched_key(tmp_path: Path) -> None:
-    key = _key("B" * 40)
+    key = make_key("B" * 40)
     gpg = _FakeGPGService([key])
     metadata = MetadataStore(tmp_path / "meta.sqlite3")
     audit = AuditLog(tmp_path / "audit.log")
@@ -160,7 +151,7 @@ def test_create_persists_optional_context_metadata(tmp_path: Path) -> None:
 
 
 def test_delete_removes_metadata_row(tmp_path: Path) -> None:
-    key = _key("C" * 40)
+    key = make_key("C" * 40)
     gpg = _FakeGPGService([key])
     metadata = MetadataStore(tmp_path / "meta.sqlite3")
     metadata.upsert_key(key.fingerprint, label="Delete me")

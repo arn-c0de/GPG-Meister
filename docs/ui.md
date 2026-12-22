@@ -28,7 +28,9 @@ widgets. The UI never performs cryptographic work itself.
 | `settings/`, `help/` | Settings tab; help pages and glossary |
 | `widgets/` | Passphrase field, fingerprint label, clipboard button, warning banner, token unlock dialog |
 | `errors/` | Maps service errors to user-facing messages |
-| `worker.py`, `operation_viewmodel.py` | Shared background-task plumbing |
+| `worker.py`, `operation_viewmodel.py`, `card_probe.py` | Shared background-task plumbing |
+| `theme.py`, `appearance.py` | Label colours; application palette and stylesheet |
+| `backup_reminder.py` | Startup reminder about missing or old vault backups |
 | `clipboard.py` | Sensitive copies with automatic clearing |
 | `gpg_trust_dialog.py` | Accepting a GPG binary outside the whitelist ([startup](startup.md)) |
 

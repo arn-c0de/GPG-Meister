@@ -17,7 +17,7 @@ Two properties matter more than the layout:
 
 from __future__ import annotations
 
-from PySide6.QtCore import QThreadPool, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -33,7 +33,7 @@ from gpg_meister.security.secure_bytes import SecureBytes, secure_from_text
 from gpg_meister.services.key_unlock_service import KeyUnlockService
 from gpg_meister.ui.qt_helpers import busy_bar, error_label
 from gpg_meister.ui.widgets.passphrase_field import PassphraseField
-from gpg_meister.ui.worker import Worker
+from gpg_meister.ui.worker import start_worker
 
 _TOUCH_HINT = "Touch your security key now — it is waiting and will time out."
 _IDLE_HINT = "Enter the PIN of your security key, then touch it when asked."
@@ -63,7 +63,6 @@ class TokenUnlockDialog(QDialog):
         self.setMinimumWidth(460)
         self._unlock = unlock
         self._keys = keys
-        self._pool = QThreadPool.globalInstance()
         self._secret: SecureBytes | None = None
         self._running = False
         self._build_ui()
@@ -142,10 +141,7 @@ class TokenUnlockDialog(QDialog):
                     fingerprint, pin=pin, on_touch=self._touch_requested.emit
                 )
 
-        worker = Worker(_derive)
-        worker.signals.result.connect(self._on_result)
-        worker.signals.error.connect(self._on_error)
-        self._pool.start(worker)
+        start_worker(_derive, on_result=self._on_result, on_error=self._on_error)
 
     def _on_touch_requested(self) -> None:
         self._hint.setText(_TOUCH_HINT)

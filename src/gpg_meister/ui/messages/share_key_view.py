@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import QThreadPool
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
@@ -20,7 +19,8 @@ from PySide6.QtWidgets import (
 from gpg_meister.models.key_info import KeyInfo
 from gpg_meister.services.key_service import KeyService
 from gpg_meister.ui.qt_helpers import error_label, monospace_font
-from gpg_meister.ui.worker import Worker
+from gpg_meister.ui.theme import COLOR_MUTED, text_style
+from gpg_meister.ui.worker import start_worker
 
 
 class ShareKeyView(QWidget):
@@ -43,7 +43,7 @@ class ShareKeyView(QWidget):
             "Share this with anyone who wants to send you an encrypted message."
         )
         intro.setWordWrap(True)
-        intro.setStyleSheet("color: #666666;")
+        intro.setStyleSheet(text_style(COLOR_MUTED))
         root.addWidget(intro)
 
         root.addWidget(QLabel("Key:"))
@@ -89,9 +89,6 @@ class ShareKeyView(QWidget):
         self._load_keys()
 
     def _load_keys(self) -> None:
-        def _do() -> list[KeyInfo]:
-            return self._svc.list_keys()
-
         def _on_result(keys: object) -> None:
             if not isinstance(keys, list):
                 return
@@ -107,10 +104,7 @@ class ShareKeyView(QWidget):
             if not self._keys:
                 self._show_error("No keys found. Create or import a key first.")
 
-        w = Worker(_do)
-        w.signals.result.connect(_on_result)
-        w.signals.error.connect(lambda msg: self._show_error(msg))
-        QThreadPool.globalInstance().start(w)
+        start_worker(self._svc.list_keys, on_result=_on_result, on_error=self._show_error)
 
     def _on_key_selected(self, idx: int) -> None:
         self._error_label.hide()
@@ -140,10 +134,7 @@ class ShareKeyView(QWidget):
             self._btn_copy.setEnabled(False)
             self._btn_save.setEnabled(False)
 
-        w = Worker(_do)
-        w.signals.result.connect(_on_result)
-        w.signals.error.connect(_on_error)
-        QThreadPool.globalInstance().start(w)
+        start_worker(_do, on_result=_on_result, on_error=_on_error)
 
     def _copy_to_clipboard(self) -> None:
         text = self._armor_output.toPlainText()
@@ -178,8 +169,6 @@ class ShareKeyView(QWidget):
     def _show_error(self, msg: str) -> None:
         self._error_label.setText(msg)
         self._error_label.show()
-
-
 
 
 def _safe_filename_part(value: str) -> str:

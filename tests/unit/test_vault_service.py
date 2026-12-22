@@ -11,17 +11,16 @@ from gpg_meister.models.kdf_params import KDFAlgorithm, KDFParams
 from gpg_meister.models.vault import VaultKeyEntry, VaultManifest
 from gpg_meister.security.errors import VaultFormatError
 from gpg_meister.security.secure_bytes import SecureBytes
-from gpg_meister.services import vault_service as vault_service_module
-from gpg_meister.services.vault_service import (
-    VaultService,
-    VaultServiceError,
-    _CollectedEntry,
-    _deserialise_segmented_payload,
-    _KeySlice,
-    _OpenedVault,
-    _serialise_segmented_payload,
-    _validate_import_kdf,
+from gpg_meister.security.vault_payload import (
+    CollectedEntry,
+    KeySlice,
+    deserialise_segmented_payload,
+    serialise_segmented_payload,
 )
+from gpg_meister.services import vault_service as vault_service_module
+from gpg_meister.services.errors import VaultServiceError
+from gpg_meister.services.vault_crypto import validate_import_kdf
+from gpg_meister.services.vault_service import VaultService, _OpenedVault
 
 
 class _Audit:
@@ -79,7 +78,7 @@ def test_import_keys_removes_smuggled_keys(
             manifest=manifest,
             src_path=source_path,
             plaintext=bytearray(b"public"),
-            key_slices={selected_fp: _KeySlice(0, 6, 6, 6)},
+            key_slices={selected_fp: KeySlice(0, 6, 6, 6)},
         ),
     )
 
@@ -119,15 +118,15 @@ def test_segmented_payload_keeps_key_material_out_of_manifest() -> None:
     public_key = b"-----BEGIN PGP PUBLIC KEY BLOCK-----\npublic\n"
     private_key = b"-----BEGIN PGP PRIVATE KEY BLOCK-----\nPRIVATE_SECRET\n"
 
-    payload = _serialise_segmented_payload(
-        (_CollectedEntry(entry=entry, public_key=public_key, private_key=private_key),),
+    payload = serialise_segmented_payload(
+        (CollectedEntry(entry=entry, public_key=public_key, private_key=private_key),),
         manifest,
     )
     manifest_len = struct.unpack_from(">I", payload, 0)[0]
     manifest_segment = payload[4 : 4 + manifest_len]
 
     assert b"PRIVATE_SECRET" not in manifest_segment
-    parsed, key_slices = _deserialise_segmented_payload(payload)
+    parsed, key_slices = deserialise_segmented_payload(payload)
 
     assert parsed.keys == (entry,)
     key_slice = key_slices[fp]
@@ -162,12 +161,12 @@ def test_validate_import_kdf_rejects_weak_params() -> None:
         salt_len=16,
     )
     with pytest.raises(VaultFormatError, match="floor"):
-        _validate_import_kdf(weak)
+        validate_import_kdf(weak)
 
 
 def test_validate_import_kdf_accepts_valid_params() -> None:
     from gpg_meister.models.kdf_params import high_memory_params
-    _validate_import_kdf(high_memory_params())
+    validate_import_kdf(high_memory_params())
 
 
 def test_create_rejects_symlink_target(tmp_path: Path) -> None:

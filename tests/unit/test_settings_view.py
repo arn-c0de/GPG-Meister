@@ -8,10 +8,10 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
 
-from gpg_meister.app import _apply_appearance
 from gpg_meister.models.config import AppConfig, AppearanceMode, AppPage
 from gpg_meister.services.config_service import load
 from gpg_meister.storage.paths import AppPaths
+from gpg_meister.ui.appearance import apply_appearance
 from gpg_meister.ui.settings.settings_view import SettingsView
 from gpg_meister.ui.settings.settings_viewmodel import SettingsViewModel
 
@@ -68,13 +68,13 @@ def test_day_mode_keeps_widget_style_and_font() -> None:
     font_before = app.font().toString()
     stylesheet_before = app.styleSheet()
 
-    _apply_appearance(app, AppConfig(appearance=AppearanceMode.LIGHT))
+    apply_appearance(app, AppConfig(appearance=AppearanceMode.LIGHT))
 
     assert app.style().objectName() == style_before
     assert app.font().toString() == font_before
     assert app.styleSheet() == stylesheet_before
 
-    _apply_appearance(app, AppConfig())
+    apply_appearance(app, AppConfig())
 
 
 def test_persist_last_open_page_does_not_save_pending_settings(tmp_path: Path) -> None:

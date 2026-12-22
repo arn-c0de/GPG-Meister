@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import sys
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
-from PySide6.QtGui import QColor, QIcon, QPalette
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QMessageBox
+
+from gpg_meister.ui.appearance import apply_appearance, remember_default_appearance
+from gpg_meister.ui.backup_reminder import check_backup_staleness
 
 if TYPE_CHECKING:
     from gpg_meister.models.config import AppConfig
@@ -36,10 +38,6 @@ if TYPE_CHECKING:
     from gpg_meister.ui.messages.messages_tab import MessagesTabView
     from gpg_meister.ui.messages.sign_viewmodel import SignViewModel
     from gpg_meister.ui.vault.vault_export_viewmodel import VaultExportViewModel
-
-
-_DEFAULT_STYLESHEET: str | None = None
-_DEFAULT_PALETTE: QPalette | None = None
 
 
 def _fail_startup(audit: AuditLog, title: str, message: str) -> NoReturn:
@@ -144,7 +142,7 @@ def main() -> None:
     paths = _prepare_storage()
     config = _load_config(paths)
 
-    _apply_appearance(app, config)
+    apply_appearance(app, config)
     _setup_clipboard(config)
     _install_locale(config)
     _warn_if_audit_chain_broken(config, paths)
@@ -180,7 +178,7 @@ def main() -> None:
 
     QTimer.singleShot(
         0,
-        lambda: _check_backup_staleness(
+        lambda: check_backup_staleness(
             services.gpg, services.metadata, window, config.backup_reminder_days
         ),
     )
@@ -196,7 +194,7 @@ def _create_application() -> QApplication:
     app.setApplicationName("GPG Meister")
     app.setOrganizationName("GPG Meister")
     app.setWindowIcon(_app_icon())
-    _remember_default_appearance(app)
+    remember_default_appearance(app)
     return app
 
 
@@ -415,7 +413,7 @@ def _build_main_window(
         from gpg_meister.ui.clipboard import set_default_clear_seconds
 
         cfg = settings_vm.config
-        _apply_appearance(app, cfg)
+        apply_appearance(app, cfg)
         key_vm.set_require_delete_text_confirmation(cfg.require_delete_text_confirmation)
         set_default_clear_seconds(cfg.clipboard_clear_seconds)
         export_vm.set_crypto(cfg.cipher, cfg.kdf_profile)
@@ -468,132 +466,6 @@ def _wire_key_inventory_updates(
             messages_view.refresh_keys()
 
     key_vm.keys_changed.connect(_refresh_dependents)
-
-
-def _is_backup_overdue(latest_vault_ts: str, reminder_days: int, now: datetime) -> bool:
-    """Whether the newest vault is older than the reminder interval in Settings."""
-    created = datetime.fromisoformat(latest_vault_ts)
-    if created.tzinfo is None:
-        created = created.replace(tzinfo=UTC)
-    return now - created > timedelta(days=reminder_days)
-
-
-def _check_backup_staleness(
-    gpg_svc: GPGService,
-    metadata: MetadataStore,
-    window: MainWindow,
-    reminder_days: int,
-) -> None:
-    """Status-bar warning when private keys lack a recent vault backup (§14.3)."""
-    from PySide6.QtCore import QThreadPool
-
-    from gpg_meister.ui.worker import Worker
-
-    def _do() -> list[object]:
-        return [k for k in gpg_svc.list_keys() if k.has_private_key]
-
-    def _on_result(private_keys: object) -> None:
-        if not isinstance(private_keys, list) or not private_keys:
-            return
-        latest_vault_ts = metadata.latest_vault_timestamp()
-        if latest_vault_ts is None:
-            count = len(private_keys)
-            window.show_status(
-                f"No vault backup exists — {count} private key(s) are not backed up. "
-                "Go to the Vault tab to create a backup.",
-                timeout_ms=10_000,
-            )
-            return
-        key_records = {r["fingerprint"]: r["import_timestamp"] for r in metadata.list_keys()}
-        vault_ts: str = latest_vault_ts
-        newer = [
-            k for k in private_keys
-            if (key_records.get(k.fingerprint) or "0") > vault_ts
-        ]
-        if newer:
-            window.show_status(
-                f"{len(newer)} private key(s) added since last vault backup. "
-                "Go to the Vault tab to update your backup.",
-                timeout_ms=10_000,
-            )
-        elif _is_backup_overdue(vault_ts, reminder_days, datetime.now(UTC)):
-            window.show_status(
-                f"Your last vault backup is more than {reminder_days} day(s) old. "
-                "Go to the Vault tab to create a new one.",
-                timeout_ms=10_000,
-            )
-
-    w = Worker(_do)
-    w.signals.result.connect(_on_result)
-    QThreadPool.globalInstance().start(w)
-
-
-def _apply_appearance(app: QApplication, config: AppConfig) -> None:
-    from gpg_meister.models.config import AppearanceMode
-    from gpg_meister.ui.qt_helpers import set_reduce_motion
-
-    set_reduce_motion(config.reduce_motion)
-    _remember_default_appearance(app)
-    if config.appearance == AppearanceMode.LIGHT:
-        app.setPalette(_light_palette(config.high_contrast))
-        app.setStyleSheet(_DEFAULT_STYLESHEET or "")
-        return
-
-    if _DEFAULT_PALETTE is not None:
-        app.setPalette(_DEFAULT_PALETTE)
-    app.setStyleSheet(
-        _default_mode_stylesheet(config.high_contrast)
-        if config.high_contrast
-        else (_DEFAULT_STYLESHEET or "")
-    )
-
-
-def _remember_default_appearance(app: QApplication) -> None:
-    global _DEFAULT_STYLESHEET, _DEFAULT_PALETTE
-    if _DEFAULT_STYLESHEET is None:
-        _DEFAULT_STYLESHEET = app.styleSheet()
-    if _DEFAULT_PALETTE is None:
-        _DEFAULT_PALETTE = QPalette(app.palette())
-
-
-def _light_palette(high_contrast: bool) -> QPalette:
-    palette = QPalette()
-    window = QColor("#ffffff")
-    base = QColor("#ffffff")
-    text = QColor("#000000") if high_contrast else QColor("#1e1e1e")
-    button = QColor("#ffffff")
-    accent = QColor("#005fcc") if high_contrast else QColor("#2f6feb")
-    mid = QColor("#000000") if high_contrast else QColor("#d0d7de")
-
-    palette.setColor(QPalette.ColorRole.Window, window)
-    palette.setColor(QPalette.ColorRole.WindowText, text)
-    palette.setColor(QPalette.ColorRole.Base, base)
-    palette.setColor(QPalette.ColorRole.AlternateBase, QColor("#f6f8fa"))
-    palette.setColor(QPalette.ColorRole.ToolTipBase, base)
-    palette.setColor(QPalette.ColorRole.ToolTipText, text)
-    palette.setColor(QPalette.ColorRole.Text, text)
-    palette.setColor(QPalette.ColorRole.Button, button)
-    palette.setColor(QPalette.ColorRole.ButtonText, text)
-    palette.setColor(QPalette.ColorRole.BrightText, QColor("#ffffff"))
-    palette.setColor(QPalette.ColorRole.Link, accent)
-    palette.setColor(QPalette.ColorRole.Highlight, accent)
-    palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#ffffff"))
-    palette.setColor(QPalette.ColorRole.Mid, mid)
-    return palette
-
-
-def _default_mode_stylesheet(high_contrast: bool) -> str:
-    if not high_contrast:
-        return _DEFAULT_STYLESHEET or ""
-    focus = "#ffd60a"
-    return (_DEFAULT_STYLESHEET or "") + f"""
-QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QSpinBox, QTableWidget, QTabWidget::pane, QGroupBox {{
-    border: 1px solid #ffffff;
-}}
-QPushButton:focus, QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QSpinBox:focus, QTableWidget:focus {{
-    border: 2px solid {focus};
-}}
-"""
 
 
 if __name__ == "__main__":

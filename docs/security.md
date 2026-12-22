@@ -18,6 +18,8 @@ To report a vulnerability, see the
 | `kdf.py` | Argon2id key derivation |
 | `aead.py` | Authenticated encryption |
 | `vault_format.py` | Binary vault frame |
+| `vault_payload.py` | Byte layout of a decrypted vault payload, including the legacy one |
+| `passphrase_seal.py` | Passphrase sealing shared by both kinds of key slot |
 | `vault_keyslots.py` | Key slots for version 3 vaults ([smartcards](smartcard.md#vaults-with-a-smartcard-slot)) |
 | `key_unlock.py` | Wrapping a local key's passphrase per unlock method ([security keys](security-key.md)) |
 | `password_policy.py` | Strength feedback for the vault master passphrase |

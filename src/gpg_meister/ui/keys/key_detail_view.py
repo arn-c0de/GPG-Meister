@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from PySide6.QtCore import Qt, QThreadPool, Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -21,16 +21,17 @@ from PySide6.QtWidgets import (
 from gpg_meister.models.key_info import KeyInfo, KeyStorage, TrustLevel
 from gpg_meister.services.key_service import KeyService
 from gpg_meister.ui.qt_helpers import monospace_font
+from gpg_meister.ui.theme import COLOR_ERROR, COLOR_TOKEN, TRUST_COLORS, text_style
 from gpg_meister.ui.widgets.clipboard_button import ClipboardButton
 from gpg_meister.ui.widgets.fingerprint_label import FingerprintLabel
-from gpg_meister.ui.worker import Worker
+from gpg_meister.ui.worker import start_worker
 
-_TRUST_LABELS: dict[TrustLevel, tuple[str, str]] = {
-    TrustLevel.ULTIMATE: ("Ultimate (owned by you)", "color: #004400"),
-    TrustLevel.FULL: ("Full — verified", "color: #006600"),
-    TrustLevel.MARGINAL: ("Marginal", "color: #887700"),
-    TrustLevel.NEVER: ("Never trusted", "color: #cc0000"),
-    TrustLevel.UNKNOWN: ("Unknown — not verified", "color: #666666"),
+_TRUST_LABELS: dict[TrustLevel, str] = {
+    TrustLevel.ULTIMATE: "Ultimate (owned by you)",
+    TrustLevel.FULL: "Full — verified",
+    TrustLevel.MARGINAL: "Marginal",
+    TrustLevel.NEVER: "Never trusted",
+    TrustLevel.UNKNOWN: "Unknown — not verified",
 }
 
 
@@ -91,23 +92,20 @@ class KeyDetailView(QDialog):
         storage_label = QLabel(self._key.storage_label)
         storage_label.setTextFormat(Qt.TextFormat.PlainText)
         if self._key.is_on_smartcard:
-            storage_label.setStyleSheet("color: #006666; font-weight: bold;")
+            storage_label.setStyleSheet(text_style(COLOR_TOKEN, bold=True))
             storage_label.setToolTip(
                 "Decrypting or signing with this key needs the token plugged in "
                 "and its PIN — what the device holds cannot leave it."
             )
         form.addRow("Stored on:", storage_label)
 
-        trust_text, trust_style = _TRUST_LABELS.get(
-            self._key.trust, ("Unknown", "color: #666666")
-        )
-        trust_label = QLabel(trust_text)
-        trust_label.setStyleSheet(trust_style)
+        trust_label = QLabel(_TRUST_LABELS[self._key.trust])
+        trust_label.setStyleSheet(text_style(TRUST_COLORS[self._key.trust]))
         form.addRow("Trust:", trust_label)
 
         if self._key.is_revoked:
             revoked_label = QLabel("This key has been revoked.")
-            revoked_label.setStyleSheet("color: #cc0000; font-weight: bold;")
+            revoked_label.setStyleSheet(text_style(COLOR_ERROR, bold=True))
             form.addRow("", revoked_label)
 
     def _expiry_label(self) -> QLabel:
@@ -117,7 +115,7 @@ class KeyDetailView(QDialog):
         expired = datetime.now(tz=UTC) >= self._key.expires_at
         label = QLabel(exp_str + (" (expired)" if expired else ""))
         if expired:
-            label.setStyleSheet("color: #cc0000;")
+            label.setStyleSheet(text_style(COLOR_ERROR))
         return label
 
     def _add_context_fields(self, form: QFormLayout) -> None:
@@ -178,10 +176,7 @@ class KeyDetailView(QDialog):
         def _on_error(msg: str) -> None:
             self._armor_view.setPlainText(f"Error: {msg}")
 
-        w = Worker(_do)
-        w.signals.result.connect(_on_result)
-        w.signals.error.connect(_on_error)
-        QThreadPool.globalInstance().start(w)
+        start_worker(_do, on_result=_on_result, on_error=_on_error)
 
     def _toggle_edit_mode(self) -> None:
         self._set_edit_mode(not self._label_input.isEnabled())

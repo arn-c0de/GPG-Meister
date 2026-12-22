@@ -29,12 +29,12 @@ from gpg_meister.models.key_unlock import (
     KeyUnlockSlot,
     UnlockSlotType,
 )
-from gpg_meister.models.vault import CipherAlgorithm, KDFFields
+from gpg_meister.models.vault import CipherAlgorithm
 from gpg_meister.security.aead import KEY_LEN, generate_nonce
 from gpg_meister.security.aead import decrypt as aead_decrypt
 from gpg_meister.security.aead import encrypt as aead_encrypt
 from gpg_meister.security.errors import DecryptionError
-from gpg_meister.security.kdf import derive_key, generate_salt
+from gpg_meister.security.passphrase_seal import seal, unseal
 from gpg_meister.security.secure_bytes import SecureBytes, _zero_bytes_object
 
 # Entropy behind the generated passphrase, before base64 encoding.
@@ -111,21 +111,18 @@ def wrap_with_passphrase(
 ) -> KeyUnlockSlot:
     """Seal the key secret under a user passphrase and return the slot."""
     check_secret(secret)
-    salt = generate_salt(params.salt_len)
-    nonce = generate_nonce()
-    with derive_key(passphrase, salt, params) as slot_key:
-        wrapped = aead_encrypt(
-            plaintext=secret.view(),
-            key=slot_key,
-            nonce=nonce,
-            associated_data=slot_associated_data(UnlockSlotType.PASSPHRASE),
-            cipher=cipher,
-        )
+    sealed = seal(
+        secret,
+        passphrase,
+        params=params,
+        associated_data=slot_associated_data(UnlockSlotType.PASSPHRASE),
+        cipher=cipher,
+    )
     return KeyUnlockSlot(
         type=UnlockSlotType.PASSPHRASE,
-        wrapped_secret_b64=base64.b64encode(wrapped).decode("ascii"),
-        nonce_b64=base64.b64encode(nonce).decode("ascii"),
-        kdf=KDFFields.from_params(params, salt),
+        wrapped_secret_b64=sealed.wrapped_b64,
+        nonce_b64=sealed.nonce_b64,
+        kdf=sealed.kdf,
         label=label,
     )
 
@@ -145,14 +142,15 @@ def unwrap_with_passphrase(
     """
     if slot.type is not UnlockSlotType.PASSPHRASE or slot.kdf is None:
         raise ValueError("not a passphrase unlock slot")
-    with derive_key(passphrase, slot.kdf.salt, params) as slot_key:
-        raw = aead_decrypt(
-            ciphertext=slot.wrapped_secret,
-            key=slot_key,
-            nonce=slot.nonce,
-            associated_data=slot_associated_data(UnlockSlotType.PASSPHRASE),
-            cipher=cipher,
-        )
+    raw = unseal(
+        slot.wrapped_secret,
+        passphrase,
+        salt=slot.kdf.salt,
+        nonce=slot.nonce,
+        params=params,
+        associated_data=slot_associated_data(UnlockSlotType.PASSPHRASE),
+        cipher=cipher,
+    )
     return _secret_from_bytes(raw)
 
 

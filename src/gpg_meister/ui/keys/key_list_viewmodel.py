@@ -4,16 +4,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QThreadPool, Signal
+from PySide6.QtCore import QObject, Signal
 
 from gpg_meister.models.key_info import KeyInfo, KeyStorage
 from gpg_meister.security.secure_bytes import SecureBytes
 from gpg_meister.services.key_service import KeyService
-from gpg_meister.services.smartcard_service import CardSyncResult, SmartcardService
-from gpg_meister.ui.worker import Worker
+from gpg_meister.services.smartcard_service import SmartcardService
+from gpg_meister.ui.card_probe import CardProbeMixin
+from gpg_meister.ui.worker import start_worker
 
 
-class KeyListViewModel(QObject):
+class KeyListViewModel(QObject, CardProbeMixin):
     """Owns the key-list state. Views bind to its signals; they never call services.
 
     Signals
@@ -46,7 +47,6 @@ class KeyListViewModel(QObject):
         self._svc = key_service
         self._smartcard = smartcard_service
         self._keyring_dir = keyring_dir
-        self._pool = QThreadPool.globalInstance()
         self._keys: list[KeyInfo] = []
         self._require_delete_text_confirmation = require_delete_text_confirmation
 
@@ -56,32 +56,16 @@ class KeyListViewModel(QObject):
 
     def refresh(self) -> None:
         self.loading_changed.emit(True)
-        w = Worker(self._svc.list_keys)
-        w.signals.result.connect(self._on_keys_loaded)
-        w.signals.error.connect(self._on_error)
-        w.signals.finished.connect(self._on_finished)
-        self._pool.start(w)
+        start_worker(
+            self._svc.list_keys,
+            on_result=self._on_keys_loaded,
+            on_error=self._on_error,
+            on_finished=self._on_finished,
+        )
 
     @property
     def smartcard_service(self) -> SmartcardService | None:
         return self._smartcard
-
-    def refresh_card(self) -> None:
-        """Probe the smartcard in the background and emit ``card_changed``.
-
-        Silent by design: a missing reader or an unplugged token is a normal
-        state for this panel, not an error worth interrupting the user with.
-        """
-        if self._smartcard is None:
-            self.card_changed.emit(None)
-            return
-        worker = Worker(self._smartcard.sync)
-        worker.signals.result.connect(self._on_card_result)
-        self._pool.start(worker)
-
-    def _on_card_result(self, result: object) -> None:
-        if isinstance(result, CardSyncResult):
-            self.card_changed.emit(result)
 
     def storage_location(self, key: KeyInfo) -> Path | None:
         """The folder on this computer that holds ``key``, or None when there is none.
@@ -137,11 +121,12 @@ class KeyListViewModel(QObject):
             )
             return fingerprint
 
-        w = Worker(_do)
-        w.signals.result.connect(self._on_delete_succeeded)
-        w.signals.error.connect(self._on_error)
-        w.signals.finished.connect(self._on_finished)
-        self._pool.start(w)
+        start_worker(
+            _do,
+            on_result=self._on_delete_succeeded,
+            on_error=self._on_error,
+            on_finished=self._on_finished,
+        )
 
     def notify_key_created(self, key: KeyInfo) -> None:
         self.key_created.emit(key)

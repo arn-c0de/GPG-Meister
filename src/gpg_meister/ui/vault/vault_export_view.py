@@ -23,13 +23,14 @@ from PySide6.QtWidgets import (
 from gpg_meister.models.key_info import KeyInfo
 from gpg_meister.services.vault_service import VaultDescriptor
 from gpg_meister.ui.qt_helpers import busy_bar, error_label
+from gpg_meister.ui.theme import COLOR_ERROR, COLOR_MUTED, COLOR_NEUTRAL, COLOR_OK, text_style
 from gpg_meister.ui.vault.vault_export_viewmodel import VaultExportViewModel
 from gpg_meister.ui.widgets.passphrase_field import PassphraseField
 from gpg_meister.ui.widgets.token_unlock_dialog import request_token_secret
 
 _COLOR_UNLOCKED = QColor("#1a7a1a")
 _COLOR_LOCKED = QColor("#8a4a00")
-_COLOR_STUB = QColor("#444444")
+_COLOR_STUB = QColor(COLOR_NEUTRAL)
 
 
 class VaultExportView(QWidget):
@@ -107,7 +108,7 @@ class VaultExportView(QWidget):
             "Smartcard keys (YubiKey etc.) are included as public-key only — no passphrase needed."
         )
         stub_hint.setWordWrap(True)
-        stub_hint.setStyleSheet("font-size: 10px; color: #666666;")
+        stub_hint.setStyleSheet("font-size: 10px; " + text_style(COLOR_MUTED))
         unlock_layout.addWidget(stub_hint)
         layout.addWidget(unlock_box)
 
@@ -141,7 +142,7 @@ class VaultExportView(QWidget):
         self._confirm_pp.setPlaceholderText("Repeat vault passphrase…")
         pp_layout.addWidget(self._confirm_pp)
         self._pp_mismatch = QLabel("")
-        self._pp_mismatch.setStyleSheet("color: #cc0000;")
+        self._pp_mismatch.setStyleSheet(text_style(COLOR_ERROR))
         pp_layout.addWidget(self._pp_mismatch)
         pp_box.setMinimumHeight(200)
         self._pp_box = pp_box
@@ -158,7 +159,7 @@ class VaultExportView(QWidget):
             "never locks you out of your backup."
         )
         hint.setWordWrap(True)
-        hint.setStyleSheet("color: #666666;")
+        hint.setStyleSheet(text_style(COLOR_MUTED))
         token_layout.addWidget(hint)
         self._token_list = QListWidget()
         self._token_list.setMaximumHeight(80)
@@ -173,7 +174,7 @@ class VaultExportView(QWidget):
             "token or an independent backup."
         )
         self._token_only_warning.setWordWrap(True)
-        self._token_only_warning.setStyleSheet("color: #cc0000; font-weight: bold;")
+        self._token_only_warning.setStyleSheet(text_style(COLOR_ERROR, bold=True))
         self._token_only_warning.hide()
         token_layout.addWidget(self._token_only_warning)
 
@@ -468,7 +469,7 @@ class VaultExportView(QWidget):
             f"Keys: {result.key_count}\n"
             f"SHA-256: {result.sha256[:32]}…"
         )
-        self._result_label.setStyleSheet("color: #006600;")
+        self._result_label.setStyleSheet(text_style(COLOR_OK))
         self._result_label.show()
         self._unlock_label.setText("Click a key above to enter its passphrase.")
         self._btn_token_unlock.hide()

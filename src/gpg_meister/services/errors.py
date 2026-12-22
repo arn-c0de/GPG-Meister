@@ -53,3 +53,16 @@ class GPGCardError(GPGServiceError):
 
 class GPGCardPinError(GPGCardError):
     """The card PIN was wrong or the card is blocked after too many attempts."""
+
+
+class VaultServiceError(ServiceError):
+    """Vault operation failed at the service layer."""
+
+
+class VaultChecksumMismatchError(VaultServiceError):
+    """Sidecar SHA-256 does not match the vault file.
+
+    The vault's AEAD decryption already succeeded, so the ciphertext is
+    intact. Only the external sidecar is out of sync (e.g. corrupted during
+    transfer). Callers may offer the user an "open anyway" path.
+    """

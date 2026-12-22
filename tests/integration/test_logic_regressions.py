@@ -14,11 +14,11 @@ from gpg_meister.models.vault import CipherAlgorithm
 from gpg_meister.security.kdf import default_params
 from gpg_meister.security.key_unlock import generate_key_secret, wrap_with_passphrase
 from gpg_meister.security.secure_bytes import SecureBytes, secure_from_text
-from gpg_meister.services.errors import GPGPassphraseError
+from gpg_meister.services.errors import GPGPassphraseError, VaultChecksumMismatchError
 from gpg_meister.services.gpg_service import GPGService, GPGServiceConfig
 from gpg_meister.services.key_unlock_service import KeyUnlockService
 from gpg_meister.services.message_service import MessageService
-from gpg_meister.services.vault_service import VaultChecksumMismatchError, VaultService
+from gpg_meister.services.vault_service import VaultService
 from gpg_meister.storage.audit_log import AuditLog
 from gpg_meister.storage.metadata_store import MetadataStore
 

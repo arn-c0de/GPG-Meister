@@ -20,6 +20,7 @@ from gpg_meister.models.key_info import KeyAlgorithm, KeyInfo
 from gpg_meister.services.key_service import KeyService
 from gpg_meister.ui.keys.key_create_viewmodel import KeyCreateViewModel
 from gpg_meister.ui.qt_helpers import busy_bar, error_label
+from gpg_meister.ui.theme import COLOR_ERROR, text_style
 from gpg_meister.ui.widgets.passphrase_field import PassphraseField
 
 _ALGO_CHOICES: list[tuple[str, KeyAlgorithm, int]] = [
@@ -143,7 +144,7 @@ class KeyCreateDialog(QDialog):
             "Nothing in this application, and no backup of this computer, can "
             "bring it back."
         )
-        self._token_only_warning.setStyleSheet("color: #cc0000;")
+        self._token_only_warning.setStyleSheet(text_style(COLOR_ERROR))
         self._token_only_warning.setWordWrap(True)
         self._token_only_warning.setVisible(False)
         layout.addWidget(self._token_only_warning)
@@ -162,7 +163,7 @@ class KeyCreateDialog(QDialog):
         layout.addWidget(self._confirm_field)
 
         self._mismatch_label = QLabel("")
-        self._mismatch_label.setStyleSheet("color: #cc0000;")
+        self._mismatch_label.setStyleSheet(text_style(COLOR_ERROR))
         layout.addWidget(self._mismatch_label)
 
     def _add_status_widgets(self, layout: QVBoxLayout) -> None:

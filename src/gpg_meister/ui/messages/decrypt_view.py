@@ -22,8 +22,17 @@ from gpg_meister.services.smartcard_service import CardSyncResult
 from gpg_meister.ui.clipboard import copy_text, default_clear_seconds
 from gpg_meister.ui.messages.decrypt_viewmodel import DecryptViewModel
 from gpg_meister.ui.qt_helpers import busy_bar, error_label
+from gpg_meister.ui.theme import (
+    COLOR_ERROR,
+    COLOR_MUTED,
+    COLOR_NEUTRAL,
+    COLOR_OK,
+    COLOR_WARN,
+    text_style,
+)
 from gpg_meister.ui.widgets.passphrase_field import PassphraseField
 from gpg_meister.ui.widgets.token_unlock_dialog import request_token_secret, token_backed_keys
+from gpg_meister.ui.worker import start_worker
 
 
 class DecryptView(QWidget):
@@ -46,6 +55,7 @@ class DecryptView(QWidget):
         # simply never appears.
         self._unlock = unlock
         self._key_service = key_service
+        self._token_keys: list[KeyInfo] = []
         self._build_ui()
         self._connect_signals()
         # Auto-clear the revealed plaintext after the same delay used for the
@@ -72,7 +82,7 @@ class DecryptView(QWidget):
             "only if that private key is protected."
         )
         hint.setWordWrap(True)
-        hint.setStyleSheet("color: #666666;")
+        hint.setStyleSheet(text_style(COLOR_MUTED))
         layout.addWidget(hint)
 
         # Shown only once a smartcard-backed key is in play, so the passphrase
@@ -152,23 +162,24 @@ class DecryptView(QWidget):
         self._btn_decrypt.setEnabled(not loading and self._vm.can_submit())
         self._btn_token.setEnabled(not loading and self._vm.can_submit())
 
-    def _token_backed_keys(self) -> list[KeyInfo]:
-        if self._unlock is None or self._key_service is None:
-            return []
-        return token_backed_keys(self._unlock, self._key_service.list_keys())
-
     def _refresh_token_button(self) -> None:
-        """Offer the security-key route only when a key is actually enrolled."""
-        self._btn_token.setVisible(bool(self._token_backed_keys()))
+        """Offer the security-key route only when a key is actually enrolled.
+
+        Listing keys runs GnuPG, so it happens in the background.
+        """
+        if self._unlock is not None and self._key_service is not None:
+            start_worker(self._key_service.list_keys, on_result=self._on_keys_listed)
+
+    def _on_keys_listed(self, keys: object) -> None:
+        if self._unlock is None or not isinstance(keys, list):
+            return
+        self._token_keys = token_backed_keys(self._unlock, keys)
+        self._btn_token.setVisible(bool(self._token_keys))
 
     def _submit_with_token(self) -> None:
-        if self._unlock is None:
+        if self._unlock is None or not self._token_keys:
             return
-        keys = self._token_backed_keys()
-        if not keys:
-            self._refresh_token_button()
-            return
-        secret = request_token_secret(self._unlock, keys, self)
+        secret = request_token_secret(self._unlock, self._token_keys, self)
         if secret is None:
             return
         self._error_label.hide()
@@ -214,14 +225,14 @@ class DecryptView(QWidget):
                     "to check who sent this."
                 )
             if not result.signature_valid:
-                color = "#cc0000"
+                color = COLOR_ERROR
             elif untrusted:
-                color = "#cc6600"
+                color = COLOR_WARN
             else:
-                color = "#006600"
-            self._metadata_label.setStyleSheet(f"color: {color};")
+                color = COLOR_OK
+            self._metadata_label.setStyleSheet(text_style(color))
         else:
-            self._metadata_label.setStyleSheet("color: #444444;")
+            self._metadata_label.setStyleSheet(text_style(COLOR_NEUTRAL))
 
         if metadata_lines:
             self._metadata_label.setText("\n".join(metadata_lines))
@@ -250,14 +261,14 @@ class DecryptView(QWidget):
                 f"A key in your keyring lives on {names}. Plug the token in before "
                 "decrypting a message addressed to it."
             )
-            self._card_hint.setStyleSheet("color: #cc6600;")
+            self._card_hint.setStyleSheet(text_style(COLOR_WARN))
         else:
             self._card_hint.setText(
                 f"{result.card.display_name} connected. For a message addressed to it, "
                 "type the card PIN below instead of a passphrase, then touch the token "
                 "if it asks."
             )
-            self._card_hint.setStyleSheet("color: #006600;")
+            self._card_hint.setStyleSheet(text_style(COLOR_OK))
         self._card_hint.show()
         self._passphrase_label.setText("Passphrase or card PIN:")
         self._passphrase.setPlaceholderText("Passphrase for the private key, or the card PIN…")

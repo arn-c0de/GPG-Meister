@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import os
-from datetime import UTC, datetime
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QThreadPool
 
-from gpg_meister.models.key_info import KeyAlgorithm, KeyInfo, TrustLevel
+from gpg_meister.models.key_info import KeyInfo, TrustLevel
 from gpg_meister.security.secure_bytes import SecureBytes, secure_from_text
 from gpg_meister.services.key_unlock_service import UnlockMethods
 from gpg_meister.ui.messages.decrypt_view import DecryptView
@@ -19,25 +18,22 @@ from gpg_meister.ui.widgets.token_unlock_dialog import (
     TokenUnlockDialog,
     token_backed_keys,
 )
+from tests.helpers import make_key, qt_app
 
 FPR = "A" * 40
 PLAIN_FPR = "B" * 40
 
 
-def _app() -> QApplication:
-    return QApplication.instance() or QApplication([])
-
 
 def _key(fingerprint: str = FPR) -> KeyInfo:
-    return KeyInfo(
-        fingerprint=fingerprint,
-        user_ids=("Alice <alice@example.org>",),
-        algorithm=KeyAlgorithm.EDDSA,
-        length=255,
-        created_at=datetime(2026, 1, 1, tzinfo=UTC),
-        has_private_key=True,
-        trust=TrustLevel.FULL,
-    )
+    return make_key(fingerprint, has_private_key=True, trust=TrustLevel.FULL)
+
+
+def _refresh(view: DecryptView) -> None:
+    """Refresh the token button and wait for the background key listing."""
+    view._refresh_token_button()
+    assert QThreadPool.globalInstance().waitForDone(5000)
+    qt_app().processEvents()
 
 
 class _FakeUnlock:
@@ -90,14 +86,14 @@ def test_only_enrolled_keys_are_offered() -> None:
 
 def test_the_dialog_refuses_to_open_with_nothing_to_unlock() -> None:
     """An empty picker would be a dead end the user cannot act on."""
-    _app()
+    qt_app()
 
     with pytest.raises(ValueError, match="no token-backed key"):
         TokenUnlockDialog(_FakeUnlock(), [])  # type: ignore[arg-type]
 
 
 def test_a_single_key_hides_the_picker() -> None:
-    _app()
+    qt_app()
     dialog = TokenUnlockDialog(_FakeUnlock(), [_key()])  # type: ignore[arg-type]
 
     assert not dialog._key_picker.isVisible()
@@ -105,7 +101,7 @@ def test_a_single_key_hides_the_picker() -> None:
 
 
 def test_several_keys_can_be_chosen_between() -> None:
-    _app()
+    qt_app()
     keys = [_key(FPR), _key(PLAIN_FPR)]
     dialog = TokenUnlockDialog(_FakeUnlock(), keys)  # type: ignore[arg-type]
 
@@ -118,7 +114,7 @@ def test_several_keys_can_be_chosen_between() -> None:
 
 
 def test_unlocking_needs_a_pin_first() -> None:
-    _app()
+    qt_app()
     dialog = TokenUnlockDialog(_FakeUnlock(), [_key()])  # type: ignore[arg-type]
 
     assert not dialog._ok.isEnabled()
@@ -130,7 +126,7 @@ def test_unlocking_needs_a_pin_first() -> None:
 
 def test_the_pin_is_taken_verbatim() -> None:
     """Normalising it could spend one of the few attempts the token allows."""
-    _app()
+    qt_app()
     dialog = TokenUnlockDialog(_FakeUnlock(), [_key()])  # type: ignore[arg-type]
     # A PIN that Unicode normalisation would alter.
     dialog._pin._field.setText("Ünïcode")
@@ -140,7 +136,7 @@ def test_the_pin_is_taken_verbatim() -> None:
 
 
 def test_an_uncollected_secret_does_not_outlive_the_dialog() -> None:
-    _app()
+    qt_app()
     dialog = TokenUnlockDialog(_FakeUnlock(), [_key()])  # type: ignore[arg-type]
     dialog._secret = SecureBytes.from_bytes(b"passphrase")
 
@@ -150,7 +146,7 @@ def test_an_uncollected_secret_does_not_outlive_the_dialog() -> None:
 
 
 def test_taking_the_secret_transfers_ownership() -> None:
-    _app()
+    qt_app()
     dialog = TokenUnlockDialog(_FakeUnlock(), [_key()])  # type: ignore[arg-type]
     dialog._secret = SecureBytes.from_bytes(b"passphrase")
 
@@ -166,20 +162,20 @@ def test_taking_the_secret_transfers_ownership() -> None:
 
 
 def test_the_decrypt_tab_hides_the_button_without_an_enrolled_key() -> None:
-    _app()
+    qt_app()
     view = DecryptView(
         _decrypt_vm(),
         unlock=_FakeUnlock(),  # type: ignore[arg-type]
         key_service=_FakeKeyService([_key(PLAIN_FPR)]),  # type: ignore[arg-type]
     )
 
-    view._refresh_token_button()
+    _refresh(view)
 
     assert not view._btn_token.isVisible()
 
 
 def test_the_decrypt_tab_shows_the_button_once_a_key_is_enrolled() -> None:
-    _app()
+    qt_app()
     view = DecryptView(
         _decrypt_vm(),
         unlock=_FakeUnlock(),  # type: ignore[arg-type]
@@ -187,7 +183,7 @@ def test_the_decrypt_tab_shows_the_button_once_a_key_is_enrolled() -> None:
     )
     view.show()
 
-    view._refresh_token_button()
+    _refresh(view)
 
     assert view._btn_token.isVisible()
     view.close()
@@ -195,10 +191,10 @@ def test_the_decrypt_tab_shows_the_button_once_a_key_is_enrolled() -> None:
 
 def test_the_button_stays_away_when_no_fido_stack_was_wired() -> None:
     """Older call sites construct DecryptView without the unlock service."""
-    _app()
+    qt_app()
     view = DecryptView(_decrypt_vm())
 
-    view._refresh_token_button()
+    _refresh(view)
 
-    assert view._token_backed_keys() == []
+    assert view._token_keys == []
     assert not view._btn_token.isVisible()

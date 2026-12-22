@@ -27,7 +27,7 @@ from gpg_meister.services.gpg_service import GPGService
 from gpg_meister.services.key_unlock_service import KeyUnlockService, run_with_passphrase
 from gpg_meister.services.message_service import enforce_recipient_policy
 from gpg_meister.services.validation import validate_fingerprint
-from gpg_meister.storage.audit_log import OUTCOME_FAILED, OUTCOME_OK, AuditLog
+from gpg_meister.storage.audit_log import OUTCOME_OK, AuditLog, audit_failure
 
 ENCRYPTED_FOLDER_SUFFIX = ".tar.gpg"
 
@@ -108,21 +108,16 @@ class FolderService:
         if not destination.is_dir():
             raise ValueError("choose an existing destination folder")
 
-        try:
-            with _temp_file(destination) as archive:
-                decrypted_with = run_with_passphrase(
-                    self._unlock,
-                    lambda pw: self._gpg.decrypt_file(source, archive, passphrase=pw),
-                    passphrase,
-                )
-                folder = _unpack(archive, destination)
-        except Exception as exc:
-            self._audit.emit(
-                "folder_decrypt_failed",
-                outcome=OUTCOME_FAILED,
-                reason=type(exc).__name__,
+        with (
+            audit_failure(self._audit, "folder_decrypt_failed"),
+            _temp_file(destination) as archive,
+        ):
+            decrypted_with = run_with_passphrase(
+                self._unlock,
+                lambda pw: self._gpg.decrypt_file(source, archive, passphrase=pw),
+                passphrase,
             )
-            raise
+            folder = _unpack(archive, destination)
         self._audit.emit(
             "folder_decrypted",
             outcome=OUTCOME_OK,

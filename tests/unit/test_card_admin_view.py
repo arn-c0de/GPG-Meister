@@ -19,6 +19,7 @@ from gpg_meister.ui.keys.card_admin_view import (
     GenerateOnCardDialog,
     MoveKeyToCardDialog,
 )
+from tests.helpers import qt_app
 
 YUBIKEY_AID = "D2760001240103040006123456780000"
 KEY_FPR = "A" * 40
@@ -107,7 +108,7 @@ class _FakeKeyService:
 
 @pytest.fixture(autouse=True)
 def _app() -> QApplication:
-    return QApplication.instance() or QApplication([])
+    return qt_app()
 
 
 def _drain(app: QApplication) -> None:

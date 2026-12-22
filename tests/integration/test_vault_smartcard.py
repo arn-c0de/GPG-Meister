@@ -18,8 +18,9 @@ from gpg_meister.models.key_info import KeyAlgorithm
 from gpg_meister.models.vault import VAULT_FORMAT_VERSION, VAULT_FORMAT_VERSION_SLOTS
 from gpg_meister.security.errors import DecryptionError
 from gpg_meister.security.secure_bytes import SecureBytes
+from gpg_meister.services.errors import VaultServiceError
 from gpg_meister.services.gpg_service import GPGService
-from gpg_meister.services.vault_service import VaultService, VaultServiceError
+from gpg_meister.services.vault_service import VaultService
 from gpg_meister.storage.audit_log import AuditLog
 
 pytestmark = pytest.mark.integration

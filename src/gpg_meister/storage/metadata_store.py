@@ -278,14 +278,6 @@ class MetadataStore:
                 continue
         return slots
 
-    def has_unlock_slots(self, fingerprint: str) -> bool:
-        with self._lock:
-            row = self._conn.execute(
-                "SELECT 1 FROM key_unlock_slot WHERE fingerprint = ? LIMIT 1",
-                (normalise_fingerprint(fingerprint),),
-            ).fetchone()
-        return row is not None
-
     def unlock_fingerprints(self) -> list[str]:
         """Fingerprints of every key that has at least one stored unlock method."""
         with self._lock:

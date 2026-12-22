@@ -28,16 +28,23 @@ from gpg_meister.models.message import EncryptResult
 from gpg_meister.services.key_unlock_service import KeyUnlockService
 from gpg_meister.ui.clipboard import copy_text
 from gpg_meister.ui.messages.encrypt_viewmodel import EncryptViewModel
-from gpg_meister.ui.qt_helpers import busy_bar, error_label, monospace_font, signing_key_label
+from gpg_meister.ui.qt_helpers import (
+    busy_bar,
+    error_label,
+    fill_key_combo,
+    monospace_font,
+    signing_key_label,
+)
+from gpg_meister.ui.theme import COLOR_ERROR, COLOR_PLACEHOLDER, TRUST_COLORS, text_style
 from gpg_meister.ui.widgets.passphrase_field import PassphraseField
 from gpg_meister.ui.widgets.token_unlock_dialog import is_token_backed, request_token_secret
 
-_TRUST_LABELS: dict[TrustLevel, tuple[str, str]] = {
-    TrustLevel.ULTIMATE: ("Verified (owned by you)", "#004400"),
-    TrustLevel.FULL: ("Verified", "#006600"),
-    TrustLevel.MARGINAL: ("Partially trusted", "#887700"),
-    TrustLevel.NEVER: ("Not trusted", "#cc0000"),
-    TrustLevel.UNKNOWN: ("Unknown trust", "#666666"),
+_TRUST_LABELS: dict[TrustLevel, str] = {
+    TrustLevel.ULTIMATE: "Verified (owned by you)",
+    TrustLevel.FULL: "Verified",
+    TrustLevel.MARGINAL: "Partially trusted",
+    TrustLevel.NEVER: "Not trusted",
+    TrustLevel.UNKNOWN: "Unknown trust",
 }
 
 
@@ -72,18 +79,17 @@ class _RecipientCard(QFrame):
         meta = f"Created {_fmt_date(key.created_at)}  |  Expires: {_fmt_date(key.expires_at)}"
         layout.addWidget(QLabel(meta))
 
-        trust_text, trust_color = _TRUST_LABELS.get(key.trust, ("Unknown", "#666666"))
-        trust_label = QLabel(trust_text)
-        trust_label.setStyleSheet(f"color: {trust_color}; font-weight: bold;")
+        trust_label = QLabel(_TRUST_LABELS[key.trust])
+        trust_label.setStyleSheet(text_style(TRUST_COLORS[key.trust], bold=True))
         layout.addWidget(trust_label)
 
         if key.is_revoked:
             rev_label = QLabel("REVOKED")
-            rev_label.setStyleSheet("color: #cc0000; font-weight: bold;")
+            rev_label.setStyleSheet(text_style(COLOR_ERROR, bold=True))
             layout.addWidget(rev_label)
         elif key.is_expired:
             exp_label = QLabel("EXPIRED")
-            exp_label.setStyleSheet("color: #cc0000; font-weight: bold;")
+            exp_label.setStyleSheet(text_style(COLOR_ERROR, bold=True))
             layout.addWidget(exp_label)
 
 
@@ -242,16 +248,10 @@ class EncryptView(QWidget):
 
     def _on_keys_loaded(self, keys: list[KeyInfo]) -> None:
         self._available_keys = keys
-        signer = self._sign_combo.currentData()
-        self._recip_combo.clear()
-        self._sign_combo.clear()
-        for key in keys:
-            self._recip_combo.addItem(key.display_label, key)
-            if key.has_private_key:
-                self._sign_combo.addItem(signing_key_label(key), key)
-                # A refresh must not quietly drop the chosen signer.
-                if isinstance(signer, KeyInfo) and signer.fingerprint == key.fingerprint:
-                    self._sign_combo.setCurrentIndex(self._sign_combo.count() - 1)
+        fill_key_combo(self._recip_combo, keys)
+        fill_key_combo(
+            self._sign_combo, [k for k in keys if k.has_private_key], label=signing_key_label
+        )
         self._refresh_recipients(keys)
 
     def _refresh_recipients(self, keys: list[KeyInfo]) -> None:
@@ -344,7 +344,7 @@ class EncryptView(QWidget):
             self._verify_check.setEnabled(not self._has_blocked_recipient())
         else:
             placeholder = QLabel("No recipients added yet.")
-            placeholder.setStyleSheet("color: #888888;")
+            placeholder.setStyleSheet(text_style(COLOR_PLACEHOLDER))
             self._confirm_inner.addWidget(placeholder)
             self._verify_check.setEnabled(False)
             self._verify_check.setChecked(False)

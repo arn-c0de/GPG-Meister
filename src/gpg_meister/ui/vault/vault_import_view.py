@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication, Qt, QThreadPool
+from PySide6.QtCore import QCoreApplication, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
@@ -23,30 +23,18 @@ from PySide6.QtWidgets import (
 )
 
 from gpg_meister.models.vault import VaultKeyEntry
-from gpg_meister.security.errors import DecryptionError
-from gpg_meister.security.secure_bytes import SecureBytes, secure_from_text
 from gpg_meister.security.vault_format import MAGIC
 from gpg_meister.services.vault_service import VaultPreview, VaultService
 from gpg_meister.ui.qt_helpers import read_only_cell
+from gpg_meister.ui.theme import COLOR_ERROR, COLOR_MUTED, COLOR_OK, set_status, text_style
+from gpg_meister.ui.vault.vault_credential import VaultCredential
 from gpg_meister.ui.widgets.passphrase_field import PassphraseField
-from gpg_meister.ui.worker import Worker
+from gpg_meister.ui.worker import start_worker
 
 _PAGE_FILE = 0
 _PAGE_PREVIEW = 1
 _PAGE_SELECT = 2
 _PAGE_RESULT = 3
-
-
-def _make_passphrase_pair(raw: str) -> tuple[SecureBytes, SecureBytes | None]:
-    """Return (normalised_secure, raw_secure_or_None) for vault operations.
-
-    raw_secure is only returned when the normalised form differs from raw,
-    so callers can fall back to the pre-normalisation form for legacy vaults.
-    """
-    from gpg_meister.security.password_policy import normalise_passphrase
-    norm = normalise_passphrase(raw)
-    raw_secure = secure_from_text(raw) if norm != raw else None
-    return secure_from_text(norm), raw_secure
 
 
 class _FilePage(QWizardPage):
@@ -96,8 +84,7 @@ class _FilePage(QWizardPage):
             return
 
         if p.is_dir():
-            self._info_label.setText("Please select a vault file, not a directory.")
-            self._info_label.setStyleSheet("color: #cc0000;")
+            set_status(self._info_label, "Please select a vault file, not a directory.", COLOR_ERROR)
             self.completeChanged.emit()
             return
 
@@ -110,17 +97,14 @@ class _FilePage(QWizardPage):
                         "This is a checksum file (.sha256). Please select the main vault file (.gpgm)."
                     )
                 else:
-                    self._info_label.setText("This does not appear to be a valid GPG Meister vault file.")
-                self._info_label.setStyleSheet("color: #cc0000;")
+                    set_status(self._info_label, "This does not appear to be a valid GPG Meister vault file.", COLOR_ERROR)
             else:
                 size_kb = p.stat().st_size // 1024
-                self._info_label.setText(f"Valid vault format detected.  Size: {size_kb} KB")
-                self._info_label.setStyleSheet("color: #006600;")
+                set_status(self._info_label, f"Valid vault format detected.  Size: {size_kb} KB", COLOR_OK)
                 self._valid_vault = True
         except OSError:
             # Do not echo the raw OSError (it embeds the full path) into the UI.
-            self._info_label.setText("Cannot read the selected file. Check that it exists and is readable.")
-            self._info_label.setStyleSheet("color: #cc0000;")
+            set_status(self._info_label, "Cannot read the selected file. Check that it exists and is readable.", COLOR_ERROR)
         self.completeChanged.emit()
 
     def isComplete(self) -> bool:
@@ -156,7 +140,7 @@ class _PassphrasePage(QWizardPage):
         mode_layout.setContentsMargins(0, 0, 0, 0)
         self._mode_hint = QLabel()
         self._mode_hint.setWordWrap(True)
-        self._mode_hint.setStyleSheet("color: #006600;")
+        self._mode_hint.setStyleSheet(text_style(COLOR_OK))
         mode_layout.addWidget(self._mode_hint)
         self._mode_passphrase = QRadioButton("Master passphrase")
         self._mode_passphrase.setChecked(True)
@@ -240,58 +224,34 @@ class _PassphrasePage(QWizardPage):
             return True
         if self._working:
             return False
-        vault_path = Path(self.field("vault_path"))
-        pp_raw_text = self._pp_field.text().strip()
-        if not pp_raw_text:
+        if not self._pp_field.text().strip():
             self._status_label.setText(
                 "PIN is required." if self.uses_smartcard() else "Passphrase is required."
             )
-            self._status_label.setStyleSheet("color: #cc0000;")
+            self._status_label.setStyleSheet(text_style(COLOR_ERROR))
             return False
 
-        self._status_label.setText("Decrypting vault… (this may take a moment)")
-        self._status_label.setStyleSheet("color: #666666;")
-        self._set_next_enabled(False)
-        self._working = True
-
-        if self.uses_smartcard():
-            self._start_card_preview(vault_path, pp_raw_text)
-            return False
-
-        pp_norm_secure, pp_raw_secure = _make_passphrase_pair(pp_raw_text)
-
-        def _do() -> VaultPreview:
-            try:
-                with pp_norm_secure as pp:
-                    return self._vault_svc.preview(source_path=vault_path, master_passphrase=pp)
-            except DecryptionError:
-                # If normalized failed, and we have a different raw form, try that.
-                if pp_raw_secure is not None:
-                    with pp_raw_secure as pp:
-                        return self._vault_svc.preview(source_path=vault_path, master_passphrase=pp)
-                raise
-            finally:
-                if pp_raw_secure is not None:
-                    pp_raw_secure.close()
-
-        w = Worker(_do)
-        w.signals.result.connect(self._on_preview_result)
-        w.signals.error.connect(self._on_preview_error)
-        QThreadPool.globalInstance().start(w)
+        self._skip_checksum = False
+        set_status(self._status_label, "Decrypting vault… (this may take a moment)", COLOR_MUTED)
+        self._start_preview()
         return False
 
-    def _start_card_preview(self, vault_path: Path, pin_text: str) -> None:
-        """Open the vault through its token slot instead of the passphrase slot."""
-        pin_secure = secure_from_text(pin_text)
+    def _start_preview(self) -> None:
+        """Decrypt the manifest in the background with the typed credential."""
+        self._set_next_enabled(False)
+        self._working = True
+        vault_path = Path(self.field("vault_path"))
+        credential = VaultCredential(
+            self._pp_field.text().strip(), smartcard=self.uses_smartcard()
+        )
+        skip_checksum = self._skip_checksum
 
         def _do() -> VaultPreview:
-            with pin_secure as pin:
-                return self._vault_svc.preview(source_path=vault_path, smartcard_pin=pin)
+            return credential.run(
+                self._vault_svc.preview, source_path=vault_path, skip_checksum=skip_checksum
+            )
 
-        w = Worker(_do)
-        w.signals.result.connect(self._on_preview_result)
-        w.signals.error.connect(self._on_preview_error)
-        QThreadPool.globalInstance().start(w)
+        start_worker(_do, on_result=self._on_preview_result, on_error=self._on_preview_error)
 
     def _on_preview_result(self, result: object) -> None:
         self._working = False
@@ -300,15 +260,14 @@ class _PassphrasePage(QWizardPage):
             return
         self._preview = result
         self._validated = True
-        self._status_label.setText("Vault decrypted successfully.")
-        self._status_label.setStyleSheet("color: #006600;")
+        set_status(self._status_label, "Vault decrypted successfully.", COLOR_OK)
         self._set_next_enabled(True)
         self.wizard().next()
 
     def _on_preview_error(self, msg: str) -> None:
         self._working = False
         # VaultChecksumMismatchError surfaces as a specific message; show dialog.
-        if "checksum" in msg.lower():
+        if "checksum" in msg.lower() and not self._skip_checksum:
             self._set_next_enabled(True)
             reply = QMessageBox.warning(
                 self,
@@ -322,64 +281,11 @@ class _PassphrasePage(QWizardPage):
             )
             if reply == QMessageBox.StandardButton.Yes:
                 self._skip_checksum = True
-                self._run_preview_skip_checksum()
+                self._start_preview()
                 return
-            self._status_label.setText("Import cancelled.")
-            self._status_label.setStyleSheet("color: #666666;")
+            set_status(self._status_label, "Import cancelled.", COLOR_MUTED)
             return
-        self._status_label.setText(msg)
-        self._status_label.setStyleSheet("color: #cc0000;")
-        self._set_next_enabled(True)
-
-    def _run_preview_skip_checksum(self) -> None:
-        vault_path = Path(self.field("vault_path"))
-        pp_text = self._pp_field.text().strip()
-        self._set_next_enabled(False)
-        self._working = True
-
-        if self.uses_smartcard():
-            pin_secure = secure_from_text(pp_text)
-
-            def _do_card() -> VaultPreview:
-                with pin_secure as pin:
-                    return self._vault_svc.preview(
-                        source_path=vault_path, smartcard_pin=pin, skip_checksum=True
-                    )
-
-            card_worker = Worker(_do_card)
-            card_worker.signals.result.connect(self._on_preview_result)
-            card_worker.signals.error.connect(self._on_skip_checksum_error)
-            QThreadPool.globalInstance().start(card_worker)
-            return
-
-        pp_secure, pp_raw_secure = _make_passphrase_pair(pp_text)
-
-        def _do() -> VaultPreview:
-            try:
-                with pp_secure as pp:
-                    return self._vault_svc.preview(
-                        source_path=vault_path, master_passphrase=pp, skip_checksum=True
-                    )
-            except DecryptionError:
-                if pp_raw_secure is not None:
-                    with pp_raw_secure as pp:
-                        return self._vault_svc.preview(
-                            source_path=vault_path, master_passphrase=pp, skip_checksum=True
-                        )
-                raise
-            finally:
-                if pp_raw_secure is not None:
-                    pp_raw_secure.close()
-
-        w = Worker(_do)
-        w.signals.result.connect(self._on_preview_result)
-        w.signals.error.connect(lambda msg: self._on_skip_checksum_error(msg))
-        QThreadPool.globalInstance().start(w)
-
-    def _on_skip_checksum_error(self, msg: str) -> None:
-        self._working = False
-        self._status_label.setText(msg)
-        self._status_label.setStyleSheet("color: #cc0000;")
+        set_status(self._status_label, msg, COLOR_ERROR)
         self._set_next_enabled(True)
 
     def _set_next_enabled(self, enabled: bool) -> None:
@@ -485,11 +391,10 @@ class _ResultPage(QWizardPage):
 
         vault_path = Path(self.field("vault_path"))
 
-        pp_raw_text = pp_page.passphrase().strip()
-        uses_card = pp_page.uses_smartcard()
         skip_checksum = pp_page.skips_checksum()
-        pp_norm_secure, pp_raw_secure = _make_passphrase_pair(pp_raw_text)
-        pin_secure = secure_from_text(pp_raw_text) if uses_card else None
+        credential = VaultCredential(
+            pp_page.passphrase().strip(), smartcard=pp_page.uses_smartcard()
+        )
         # The passphrase is now held in SecureBytes; clear the input field
         # immediately rather than from a worker callback, which could fire
         # after the wizard (and the field) has been destroyed.
@@ -498,47 +403,20 @@ class _ResultPage(QWizardPage):
         self._log.setPlainText("Importing keys…")
         self._set_finish_enabled(False)
 
-        def _do_with_card() -> list[str]:
-            assert pin_secure is not None
-            pp_norm_secure.close()
-            if pp_raw_secure is not None:
-                pp_raw_secure.close()
-            with pin_secure as pin:
-                return self._vault_svc.import_keys(
-                    source_path=vault_path,
-                    smartcard_pin=pin,
-                    fingerprints=fps,
-                    skip_checksum=skip_checksum,
-                )
-
         def _do() -> list[str]:
-            try:
-                with pp_norm_secure as pp:
-                    return self._vault_svc.import_keys(
-                        source_path=vault_path,
-                        master_passphrase=pp,
-                        fingerprints=fps,
-                        skip_checksum=skip_checksum,
-                    )
-            except DecryptionError:
-                if pp_raw_secure is not None:
-                    with pp_raw_secure as pp:
-                        return self._vault_svc.import_keys(
-                            source_path=vault_path,
-                            master_passphrase=pp,
-                            fingerprints=fps,
-                            skip_checksum=skip_checksum,
-                        )
-                raise
-            finally:
-                if pp_raw_secure is not None:
-                    pp_raw_secure.close()
+            return credential.run(
+                self._vault_svc.import_keys,
+                source_path=vault_path,
+                fingerprints=fps,
+                skip_checksum=skip_checksum,
+            )
 
-        w = Worker(_do_with_card if uses_card else _do)
-        w.signals.result.connect(self._on_import_done)
-        w.signals.error.connect(self._on_import_error)
-        w.signals.finished.connect(lambda: self._set_finish_enabled(True))
-        QThreadPool.globalInstance().start(w)
+        start_worker(
+            _do,
+            on_result=self._on_import_done,
+            on_error=self._on_import_error,
+            on_finished=lambda: self._set_finish_enabled(True),
+        )
 
     def _on_import_done(self, result: object) -> None:
         if not isinstance(result, list):

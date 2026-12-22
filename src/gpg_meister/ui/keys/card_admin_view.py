@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QThreadPool, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -32,8 +32,16 @@ from gpg_meister.security.secure_bytes import secure_from_text
 from gpg_meister.services.key_service import KeyService
 from gpg_meister.services.smartcard_service import SmartcardService
 from gpg_meister.ui.qt_helpers import busy_bar, error_label
+from gpg_meister.ui.theme import (
+    COLOR_ERROR,
+    COLOR_MUTED,
+    COLOR_OK,
+    COLOR_WARN,
+    set_status,
+    text_style,
+)
 from gpg_meister.ui.widgets.passphrase_field import PassphraseField
-from gpg_meister.ui.worker import Worker
+from gpg_meister.ui.worker import start_worker
 
 
 class _CardActionDialog(QDialog):
@@ -45,7 +53,6 @@ class _CardActionDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setMinimumWidth(460)
-        self._pool = QThreadPool.globalInstance()
         self._layout = QVBoxLayout(self)
         self._form = QFormLayout()
         self._form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
@@ -68,7 +75,7 @@ class _CardActionDialog(QDialog):
         buttons.rejected.connect(self.reject)
         self._layout.addWidget(buttons)
 
-    def _add_note(self, text: str, *, style: str = "color: #666666;") -> None:
+    def _add_note(self, text: str, *, style: str = text_style(COLOR_MUTED)) -> None:
         label = QLabel(text)
         label.setWordWrap(True)
         label.setStyleSheet(style)
@@ -85,15 +92,15 @@ class _CardActionDialog(QDialog):
         self._progress.setVisible(True)
         self._btn_run.setEnabled(False)
 
-        worker = Worker(work)
-        worker.signals.result.connect(lambda _result: self._on_success(success))
-        worker.signals.error.connect(self._on_error)
-        worker.signals.finished.connect(self._on_finished)
-        self._pool.start(worker)
+        start_worker(
+            work,
+            on_result=lambda _result: self._on_success(success),
+            on_error=self._on_error,
+            on_finished=self._on_finished,
+        )
 
     def _on_success(self, message: str) -> None:
-        self._status_label.setText(message)
-        self._status_label.setStyleSheet("color: #006600;")
+        set_status(self._status_label, message, COLOR_OK)
         self._status_label.show()
         self.completed.emit()
 
@@ -146,7 +153,7 @@ class ChangePinDialog(_CardActionDialog):
             "A wrong PIN costs one attempt. When the user PIN runs out, unblock it with "
             "the admin PIN; when the admin PIN runs out, the card can only be factory "
             "reset, which destroys the keys on it.",
-            style="color: #cc6600;",
+            style=text_style(COLOR_WARN),
         )
         self._finish_ui(action_text="Change PIN")
         self._update_labels()
@@ -221,7 +228,7 @@ class MoveKeyToCardDialog(_CardActionDialog):
             "This moves the private key onto the card and replaces the copy on this "
             "computer with a pointer to it. The key cannot be copied back off the card. "
             "Make a vault backup first if you do not have one.",
-            style="color: #cc0000; font-weight: bold;",
+            style=text_style(COLOR_ERROR, bold=True),
         )
         self._finish_ui(action_text="Move key to card")
         self._load_keys()
@@ -234,10 +241,7 @@ class MoveKeyToCardDialog(_CardActionDialog):
                 if key.has_private_key and not key.is_stub
             ]
 
-        worker = Worker(_list)
-        worker.signals.result.connect(self._on_keys)
-        worker.signals.error.connect(self._on_error)
-        self._pool.start(worker)
+        start_worker(_list, on_result=self._on_keys, on_error=self._on_error)
 
     def _on_keys(self, keys: object) -> None:
         if not isinstance(keys, list):
@@ -349,7 +353,7 @@ class GenerateOnCardDialog(_CardActionDialog):
             "Keys generated on the card can never be read off it. Without the off-card "
             "backup of the encryption key, a lost or broken card means everything "
             "encrypted to it is unreadable for good.",
-            style="color: #cc6600;",
+            style=text_style(COLOR_WARN),
         )
         self._finish_ui(action_text="Generate on card")
 
@@ -399,8 +403,8 @@ class GenerateOnCardDialog(_CardActionDialog):
 def _attempts_text(card: CardInfo) -> tuple[str, str]:
     user, _reset, admin = card.pin_retries
     if user < 0:
-        return "not reported by this card", "color: #666666;"
-    return f"user PIN: {user}, admin PIN: {admin}", "color: #666666;"
+        return "not reported by this card", text_style(COLOR_MUTED)
+    return f"user PIN: {user}, admin PIN: {admin}", text_style(COLOR_MUTED)
 
 
 def _slot_from_data(data: object) -> CardSlot | None:

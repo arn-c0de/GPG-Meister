@@ -6,16 +6,13 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication
 
 from gpg_meister.ui.keys.key_create_view import KeyCreateDialog
 from gpg_meister.ui.keys.key_create_viewmodel import KeyCreateViewModel
+from tests.helpers import qt_app
 
 STRONG = "correct-horse-battery-staple-42"
 
-
-def _app() -> QApplication:
-    return QApplication.instance() or QApplication([])
 
 
 class _FakeKeyService:
@@ -29,7 +26,7 @@ class _FakeKeyService:
 
 
 def _vm(**kwargs: object) -> KeyCreateViewModel:
-    _app()
+    qt_app()
     vm = KeyCreateViewModel(_FakeKeyService(**kwargs))  # type: ignore[arg-type]
     vm.set_name("Alice")
     vm.set_email("alice@example.org")
@@ -112,14 +109,14 @@ def test_the_option_is_hidden_when_no_fido_stack_exists() -> None:
 
 
 def test_the_dialog_hides_the_token_option_when_unsupported() -> None:
-    _app()
+    qt_app()
     dialog = KeyCreateDialog(_FakeKeyService(supports_token=False))  # type: ignore[arg-type]
 
     assert not dialog._use_token.isVisible()
 
 
 def test_ticking_the_option_reveals_the_pin_field() -> None:
-    _app()
+    qt_app()
     dialog = KeyCreateDialog(_FakeKeyService())  # type: ignore[arg-type]
     dialog.show()
 
@@ -132,7 +129,7 @@ def test_ticking_the_option_reveals_the_pin_field() -> None:
 
 
 def test_token_only_hides_the_passphrase_fields_and_warns() -> None:
-    _app()
+    qt_app()
     dialog = KeyCreateDialog(_FakeKeyService())  # type: ignore[arg-type]
     dialog.show()
     dialog._use_token.setChecked(True)
@@ -146,7 +143,7 @@ def test_token_only_hides_the_passphrase_fields_and_warns() -> None:
 
 
 def test_un_ticking_the_option_restores_the_passphrase_fields() -> None:
-    _app()
+    qt_app()
     dialog = KeyCreateDialog(_FakeKeyService())  # type: ignore[arg-type]
     dialog.show()
     dialog._use_token.setChecked(True)
@@ -162,7 +159,7 @@ def test_un_ticking_the_option_restores_the_passphrase_fields() -> None:
 
 def test_a_typed_passphrase_is_dropped_when_switching_to_token_only() -> None:
     """It would otherwise sit in a hidden widget and be silently ignored."""
-    _app()
+    qt_app()
     dialog = KeyCreateDialog(_FakeKeyService())  # type: ignore[arg-type]
     dialog.show()
     dialog._passphrase_field._field.setText(STRONG)

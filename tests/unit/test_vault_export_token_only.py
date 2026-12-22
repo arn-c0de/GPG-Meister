@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import os
-from datetime import UTC, datetime
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication
 
-from gpg_meister.models.key_info import KeyAlgorithm, KeyInfo
+from gpg_meister.models.key_info import KeyInfo
 from gpg_meister.ui.vault.vault_export_view import VaultExportView
 from gpg_meister.ui.vault.vault_export_viewmodel import VaultExportViewModel
+from tests.helpers import make_key
 
 CARD_FPR = "A" * 40
 LOCAL_FPR = "B" * 40
@@ -20,15 +20,8 @@ YUBIKEY_AID = "D2760001240103040006123456780000"
 
 
 def _key(fingerprint: str, *, card_serial: str = "") -> KeyInfo:
-    return KeyInfo(
-        fingerprint=fingerprint,
-        user_ids=("Alice <alice@example.org>",),
-        algorithm=KeyAlgorithm.EDDSA,
-        length=255,
-        created_at=datetime(2026, 1, 1, tzinfo=UTC),
-        has_private_key=True,
-        is_stub=bool(card_serial),
-        card_serial=card_serial,
+    return make_key(
+        fingerprint, has_private_key=True, is_stub=bool(card_serial), card_serial=card_serial
     )
 
 

@@ -26,14 +26,11 @@ from gpg_meister.models.kdf_params import KDFParams
 from gpg_meister.models.vault import (
     VAULT_FORMAT_TAG,
     CipherAlgorithm,
-    KDFFields,
     VaultKeySlot,
     VaultSlotType,
 )
-from gpg_meister.security.aead import KEY_LEN, generate_nonce
-from gpg_meister.security.aead import decrypt as aead_decrypt
-from gpg_meister.security.aead import encrypt as aead_encrypt
-from gpg_meister.security.kdf import derive_key, generate_salt
+from gpg_meister.security.aead import KEY_LEN
+from gpg_meister.security.passphrase_seal import seal, unseal
 from gpg_meister.security.secure_bytes import SecureBytes, _zero_bytes_object
 
 FILE_KEY_LEN = KEY_LEN
@@ -66,21 +63,18 @@ def wrap_with_passphrase(
     cipher: CipherAlgorithm = CipherAlgorithm.CHACHA20_POLY1305,
 ) -> VaultKeySlot:
     """Seal ``file_key`` under a passphrase-derived key and return the slot."""
-    salt = generate_salt(params.salt_len)
-    nonce = generate_nonce()
-    with derive_key(passphrase, salt, params) as slot_key:
-        wrapped = aead_encrypt(
-            plaintext=file_key.view(),
-            key=slot_key,
-            nonce=nonce,
-            associated_data=slot_associated_data(VaultSlotType.PASSPHRASE),
-            cipher=cipher,
-        )
+    sealed = seal(
+        file_key,
+        passphrase,
+        params=params,
+        associated_data=slot_associated_data(VaultSlotType.PASSPHRASE),
+        cipher=cipher,
+    )
     return VaultKeySlot(
         type=VaultSlotType.PASSPHRASE,
-        wrapped_key_b64=base64.b64encode(wrapped).decode("ascii"),
-        kdf=KDFFields.from_params(params, salt),
-        nonce_b64=base64.b64encode(nonce).decode("ascii"),
+        wrapped_key_b64=sealed.wrapped_b64,
+        kdf=sealed.kdf,
+        nonce_b64=sealed.nonce_b64,
         label="Master passphrase",
     )
 
@@ -102,14 +96,15 @@ def unwrap_with_passphrase(
     if slot.type is not VaultSlotType.PASSPHRASE or slot.kdf is None:
         raise ValueError("not a passphrase key slot")
 
-    with derive_key(passphrase, slot.kdf.salt, params) as slot_key:
-        raw = aead_decrypt(
-            ciphertext=slot.wrapped_key,
-            key=slot_key,
-            nonce=slot.nonce,
-            associated_data=slot_associated_data(VaultSlotType.PASSPHRASE),
-            cipher=cipher,
-        )
+    raw = unseal(
+        slot.wrapped_key,
+        passphrase,
+        salt=slot.kdf.salt,
+        nonce=slot.nonce,
+        params=params,
+        associated_data=slot_associated_data(VaultSlotType.PASSPHRASE),
+        cipher=cipher,
+    )
     return file_key_from_bytes(raw)
 
 

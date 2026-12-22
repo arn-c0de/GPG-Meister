@@ -16,6 +16,7 @@ from gpg_meister.storage.audit_log import (
     OUTCOME_OK,
     AuditLog,
     AuditLogError,
+    audit_failure,
     verify_chain,
 )
 
@@ -372,3 +373,19 @@ def test_every_emitted_event_is_whitelisted() -> None:
     }
 
     assert not missing, f"events emitted but not in ALLOWED_EVENTS: {missing}"
+
+
+def test_audit_failure_records_the_error_and_lets_it_through(tmp_path: Path) -> None:
+    log = AuditLog(tmp_path / "audit.log")
+    with pytest.raises(KeyError), audit_failure(log, "key_deleted", fingerprint="A" * 40):
+        raise KeyError("gone")
+    with audit_failure(log, "key_deleted"):
+        pass
+    log.close()
+
+    records = [json.loads(line) for line in (tmp_path / "audit.log").read_text().splitlines()]
+    deleted = [record for record in records if record["event"] == "key_deleted"]
+    assert len(deleted) == 1
+    assert deleted[0]["outcome"] == "failed"
+    assert deleted[0]["reason"] == "KeyError"
+    assert deleted[0]["fingerprint"] == "A" * 40

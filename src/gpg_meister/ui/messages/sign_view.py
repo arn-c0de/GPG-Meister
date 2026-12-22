@@ -19,7 +19,8 @@ from gpg_meister.models.key_info import KeyInfo
 from gpg_meister.models.message import SignResult
 from gpg_meister.services.key_unlock_service import KeyUnlockService
 from gpg_meister.ui.messages.sign_viewmodel import SignViewModel
-from gpg_meister.ui.qt_helpers import busy_bar, error_label, signing_key_label
+from gpg_meister.ui.qt_helpers import busy_bar, error_label, fill_key_combo, signing_key_label
+from gpg_meister.ui.theme import COLOR_TOKEN, text_style
 from gpg_meister.ui.widgets.passphrase_field import PassphraseField
 from gpg_meister.ui.widgets.token_unlock_dialog import is_token_backed, request_token_secret
 
@@ -62,7 +63,7 @@ class SignView(QWidget):
 
         self._card_hint = QLabel()
         self._card_hint.setWordWrap(True)
-        self._card_hint.setStyleSheet("color: #006666;")
+        self._card_hint.setStyleSheet(text_style(COLOR_TOKEN))
         self._card_hint.hide()
         layout.addWidget(self._card_hint)
 
@@ -122,12 +123,7 @@ class SignView(QWidget):
         self._btn_copy.clicked.connect(self._copy_output)
 
     def _on_keys_loaded(self, keys: list[KeyInfo]) -> None:
-        selected = self._key_combo.currentData()
-        self._key_combo.clear()
-        for key in keys:
-            self._key_combo.addItem(signing_key_label(key), key)
-            if isinstance(selected, KeyInfo) and selected.fingerprint == key.fingerprint:
-                self._key_combo.setCurrentIndex(self._key_combo.count() - 1)
+        fill_key_combo(self._key_combo, keys, label=signing_key_label)
 
     def _on_key_changed(self, idx: int) -> None:
         key = self._key_combo.itemData(idx)

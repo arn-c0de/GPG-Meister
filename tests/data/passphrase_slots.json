@@ -1,0 +1,66 @@
+{
+  "chacha20-poly1305": {
+    "vault_slot": {
+      "type": "passphrase",
+      "wrapped_key_b64": "5bNGHaCAXTD/P80hDQ5X7vz+W90nVfseAinHIJWtvgs0bG2IUoQfWMmQAtEw30lz",
+      "kdf": {
+        "algorithm": "argon2id",
+        "salt_b64": "4NycD6kHs+c975r6ZD1cDg==",
+        "time_cost": 2,
+        "memory_cost": 19456,
+        "parallelism": 1,
+        "hash_len": 32
+      },
+      "nonce_b64": "0PtBj09sRmP58wWN",
+      "fingerprint": null,
+      "label": "Master passphrase"
+    },
+    "key_slot": {
+      "type": "passphrase",
+      "wrapped_secret_b64": "r/U8aBRB+x9rh34ZoofRt6LapkTnuqKjC5Q=",
+      "nonce_b64": "eghJhdiP8faIFcrG",
+      "kdf": {
+        "algorithm": "argon2id",
+        "salt_b64": "56gR1RyW+VhJGzzr/AAU1A==",
+        "time_cost": 2,
+        "memory_cost": 19456,
+        "parallelism": 1,
+        "hash_len": 32
+      },
+      "fido": null,
+      "label": "Emergency passphrase"
+    }
+  },
+  "aes-256-gcm": {
+    "vault_slot": {
+      "type": "passphrase",
+      "wrapped_key_b64": "LjDdnrHNfsqFeU/A64Meb8yOVV1g52kozEcJlFDVde5akXyI1c1I/1J51CSe86o9",
+      "kdf": {
+        "algorithm": "argon2id",
+        "salt_b64": "IPtOKLepxN8u2Z5jHDcakA==",
+        "time_cost": 2,
+        "memory_cost": 19456,
+        "parallelism": 1,
+        "hash_len": 32
+      },
+      "nonce_b64": "sR1r46doIdFaF8Ie",
+      "fingerprint": null,
+      "label": "Master passphrase"
+    },
+    "key_slot": {
+      "type": "passphrase",
+      "wrapped_secret_b64": "/DQ7ZoirSIyWMI6IScMz27bQFT5cyRj79Go=",
+      "nonce_b64": "rT98plp1hUqGBHdU",
+      "kdf": {
+        "algorithm": "argon2id",
+        "salt_b64": "mYqKE608PTJI+YpSYk4e0g==",
+        "time_cost": 2,
+        "memory_cost": 19456,
+        "parallelism": 1,
+        "hash_len": 32
+      },
+      "fido": null,
+      "label": "Emergency passphrase"
+    }
+  }
+}

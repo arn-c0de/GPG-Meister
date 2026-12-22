@@ -93,6 +93,10 @@ remains the stronger option where the hardware supports one.
 - Signatures made with a signing subkey show the signer's trust.
 - GnuPG errors are recognised when the system language is not English.
 - A locked audit log no longer makes a completed operation look failed.
+- Opening the Decrypt tab no longer freezes the window while GnuPG lists keys.
+- The Folders tab keeps the chosen recipient when the key list is refreshed.
+- Encrypting to several recipients and exporting several keys to a vault list the
+  keyring once instead of once per key.
 
 **Logic and usability errors in the interface**
 

@@ -23,7 +23,7 @@ from gpg_meister.security.secure_bytes import SecureBytes
 from gpg_meister.services.gpg_service import GPGService
 from gpg_meister.services.key_unlock_service import KeyUnlockService, run_with_passphrase
 from gpg_meister.services.validation import validate_fingerprint
-from gpg_meister.storage.audit_log import OUTCOME_FAILED, OUTCOME_OK, AuditLog
+from gpg_meister.storage.audit_log import OUTCOME_OK, AuditLog, audit_failure
 
 
 class MessageService:
@@ -56,7 +56,11 @@ class MessageService:
         if always_trust and not trust_confirmed:
             raise ValueError("recipient trust must be confirmed before encryption")
 
-        try:
+        with (
+            audit_failure(self._audit, "message_signed", fingerprint=signer)
+            if signer
+            else contextlib.nullcontext()
+        ):
             armored = run_with_passphrase(
                 self._unlock,
                 lambda pw: self._gpg.encrypt(
@@ -69,15 +73,6 @@ class MessageService:
                 passphrase if signer else None,
                 fingerprint=signer,
             )
-        except Exception as exc:
-            if signer:
-                self._audit.emit(
-                    "message_signed",
-                    outcome=OUTCOME_FAILED,
-                    fingerprint=signer,
-                    reason=type(exc).__name__,
-                )
-            raise
 
         if signer:
             self._audit.emit(
@@ -102,19 +97,12 @@ class MessageService:
         *,
         passphrase: SecureBytes | None = None,
     ) -> DecryptResult:
-        try:
+        with audit_failure(self._audit, "message_decrypt_failed"):
             plaintext, signer, signature_status, decrypted_with = run_with_passphrase(
                 self._unlock,
                 lambda pw: self._gpg.decrypt(ciphertext, passphrase=pw),
                 passphrase,
             )
-        except Exception as exc:
-            self._audit.emit(
-                "message_decrypt_failed",
-                outcome=OUTCOME_FAILED,
-                reason=type(exc).__name__,
-            )
-            raise
 
         signer_trust = _resolve_signer_trust(self._gpg, signer)
 
@@ -146,7 +134,7 @@ class MessageService:
         detached: bool = True,
     ) -> SignResult:
         _validate_text_payload(data)
-        try:
+        with audit_failure(self._audit, "message_signed", fingerprint=fingerprint):
             armored = run_with_passphrase(
                 self._unlock,
                 lambda pw: self._gpg.sign(
@@ -158,14 +146,6 @@ class MessageService:
                 passphrase,
                 fingerprint=fingerprint,
             )
-        except Exception as exc:
-            self._audit.emit(
-                "message_signed",
-                outcome=OUTCOME_FAILED,
-                fingerprint=fingerprint,
-                reason=type(exc).__name__,
-            )
-            raise
         self._audit.emit(
             "message_signed",
             outcome=OUTCOME_OK,
@@ -210,8 +190,7 @@ def enforce_recipient_policy(
     """Reject recipients that must not be encrypted to (shared by text and folders)."""
     if not recipients:
         raise ValueError("at least one recipient is required")
-    for fp in recipients:
-        key = gpg.find_key(fp)
+    for key in gpg.find_keys(recipients):
         if key.is_revoked:
             raise ValueError("cannot encrypt to a revoked recipient key")
         if key.is_expired:

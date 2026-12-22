@@ -6,6 +6,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QTabWidget, QWidget
 
 from gpg_meister.services.vault_service import VaultService
+from gpg_meister.ui.theme import COLOR_OK, set_status
 from gpg_meister.ui.vault.vault_export_view import VaultExportView
 from gpg_meister.ui.vault.vault_export_viewmodel import VaultExportViewModel
 from gpg_meister.ui.vault.vault_import_view import VaultImportWizard
@@ -49,8 +50,7 @@ class _ImportLaunchWidget(QWidget):
         # of pressing Finish does not undo it.
         fps = wizard.imported_fingerprints()
         if fps:
-            self._result_label.setText(f"Imported {len(fps)} key(s).")
-            self._result_label.setStyleSheet("color: #006600;")
+            set_status(self._result_label, f"Imported {len(fps)} key(s).", COLOR_OK)
             self._result_label.show()
             self.keys_imported.emit()
 

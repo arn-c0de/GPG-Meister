@@ -4,15 +4,14 @@ import os
 from pathlib import Path
 
 from gpg_meister.models.message import SignatureStatus
-from gpg_meister.services.gpg_service import (
-    GPGService,
-    GPGServiceConfig,
-    _decryption_fingerprint,
-    _evaluate_signature,
-    _GPGRun,
-    _parse_status,
-    _write_all,
+from gpg_meister.services.gpg_parsing import (
+    GPGRun,
+    decryption_fingerprint,
+    evaluate_signature,
+    parse_status,
 )
+from gpg_meister.services.gpg_process import write_all
+from gpg_meister.services.gpg_service import GPGService, GPGServiceConfig
 
 
 def test_detached_verify_uses_gpg_home_for_temp_signature(tmp_path: Path) -> None:
@@ -24,13 +23,13 @@ def test_detached_verify_uses_gpg_home_for_temp_signature(tmp_path: Path) -> Non
     captured_sig_path: Path | None = None
     captured_data_path: Path | None = None
 
-    def _fake_run_gpg(args: list[str], **_: object) -> _GPGRun:
+    def _fake_run_gpg(args: list[str], **_: object) -> GPGRun:
         nonlocal captured_sig_path, captured_data_path
         captured_sig_path = Path(args[1])
         captured_data_path = Path(args[2])
         assert captured_sig_path.read_bytes() == b"sig"
         assert captured_data_path.read_bytes() == b"payload"
-        return _GPGRun(
+        return GPGRun(
             args=tuple(args),
             returncode=0,
             stdout=b"",
@@ -59,12 +58,12 @@ def test_detached_verify_uses_gpg_home_for_temp_signature(tmp_path: Path) -> Non
 
 def _records(*lines: str) -> list[list[str]]:
     blob = "".join(f"[GNUPG:] {line}\n" for line in lines).encode()
-    return _parse_status(blob)
+    return parse_status(blob)
 
 
 def test_evaluate_signature_valid_requires_goodsig_and_validsig() -> None:
     fpr = "A" * 40
-    status, signer, _ = _evaluate_signature(
+    status, signer, _ = evaluate_signature(
         _records("GOODSIG DEADBEEF signer", f"VALIDSIG {fpr} 2020-01-01 1577836800 0")
     )
     assert status is SignatureStatus.VALID
@@ -74,7 +73,7 @@ def test_evaluate_signature_valid_requires_goodsig_and_validsig() -> None:
 def test_evaluate_signature_revoked_key_is_not_valid() -> None:
     fpr = "B" * 40
     # gpg emits REVKEYSIG *and* VALIDSIG and still exits 0 for a revoked signer.
-    status, signer, _ = _evaluate_signature(
+    status, signer, _ = evaluate_signature(
         _records("REVKEYSIG DEADBEEF signer", f"VALIDSIG {fpr} 2020-01-01 1577836800 0")
     )
     assert status is SignatureStatus.REVOKED_KEY
@@ -83,7 +82,7 @@ def test_evaluate_signature_revoked_key_is_not_valid() -> None:
 
 
 def test_evaluate_signature_expired_key_is_not_valid() -> None:
-    status, _, _ = _evaluate_signature(
+    status, _, _ = evaluate_signature(
         _records("EXPKEYSIG DEADBEEF signer", "VALIDSIG " + "C" * 40 + " 2020-01-01 1577836800 0")
     )
     assert status is SignatureStatus.EXPIRED_KEY
@@ -91,12 +90,12 @@ def test_evaluate_signature_expired_key_is_not_valid() -> None:
 
 
 def test_evaluate_signature_bad_signature() -> None:
-    status, _, _ = _evaluate_signature(_records("BADSIG DEADBEEF signer"))
+    status, _, _ = evaluate_signature(_records("BADSIG DEADBEEF signer"))
     assert status is SignatureStatus.INVALID
 
 
 def test_evaluate_signature_none_when_unsigned() -> None:
-    status, signer, _ = _evaluate_signature(_records("ENC_TO DEADBEEF 1 0"))
+    status, signer, _ = evaluate_signature(_records("ENC_TO DEADBEEF 1 0"))
     assert status is SignatureStatus.NONE
     assert signer is None
 
@@ -104,14 +103,14 @@ def test_evaluate_signature_none_when_unsigned() -> None:
 def test_decryption_fingerprint_uses_decryption_key_status() -> None:
     fpr = "E" * 40
     assert (
-        _decryption_fingerprint(_records("ENC_TO DEADBEEF 1 0", f"DECRYPTION_KEY {fpr} {fpr}"))
+        decryption_fingerprint(_records("ENC_TO DEADBEEF 1 0", f"DECRYPTION_KEY {fpr} {fpr}"))
         == fpr
     )
 
 
 def test_evaluate_signature_lone_validsig_is_not_trusted() -> None:
     # A VALIDSIG without the companion GOODSIG must not be reported valid.
-    status, _, _ = _evaluate_signature(
+    status, _, _ = evaluate_signature(
         _records("VALIDSIG " + "D" * 40 + " 2020-01-01 1577836800 0")
     )
     assert status is SignatureStatus.ERROR
@@ -121,7 +120,7 @@ def test_write_all_accepts_memoryview_without_buffered_writer() -> None:
     read_fd, write_fd = os.pipe()
     try:
         data = bytearray(b"secret-passphrase")
-        _write_all(write_fd, memoryview(data))
+        write_all(write_fd, memoryview(data))
         os.close(write_fd)
         write_fd = -1
 

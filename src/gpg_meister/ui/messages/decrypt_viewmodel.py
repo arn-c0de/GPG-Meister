@@ -9,12 +9,12 @@ from PySide6.QtCore import QObject, Signal
 from gpg_meister.models.message import DecryptResult
 from gpg_meister.security.secure_bytes import SecureBytes
 from gpg_meister.services.message_service import MessageService
-from gpg_meister.services.smartcard_service import CardSyncResult, SmartcardService
+from gpg_meister.services.smartcard_service import SmartcardService
+from gpg_meister.ui.card_probe import CardProbeMixin
 from gpg_meister.ui.operation_viewmodel import OperationViewModel, read_passphrase
-from gpg_meister.ui.worker import Worker
 
 
-class DecryptViewModel(OperationViewModel):
+class DecryptViewModel(OperationViewModel, CardProbeMixin):
     """Manages decrypt-tab state.
 
     Signals (inherited from OperationViewModel)
@@ -38,19 +38,6 @@ class DecryptViewModel(OperationViewModel):
         self._svc = message_service
         self._smartcard = smartcard_service
         self._ciphertext = ""
-
-    def refresh_card(self) -> None:
-        """Probe the token in the background; failures stay silent (see key list)."""
-        if self._smartcard is None:
-            self.card_changed.emit(None)
-            return
-        worker = Worker(self._smartcard.sync)
-        worker.signals.result.connect(self._on_card_result)
-        self._pool.start(worker)
-
-    def _on_card_result(self, result: object) -> None:
-        if isinstance(result, CardSyncResult):
-            self.card_changed.emit(result)
 
     def set_ciphertext(self, text: str) -> None:
         self._ciphertext = text

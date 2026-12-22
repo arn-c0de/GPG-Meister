@@ -15,7 +15,6 @@ import pytest
 from PySide6.QtWidgets import QDialogButtonBox, QLabel
 from pytestqt.qtbot import QtBot
 
-from gpg_meister.app import _is_backup_overdue
 from gpg_meister.i18n import install_translator
 from gpg_meister.models.kdf_params import (
     MAX_IMPORT_MEMORY_COST_KB,
@@ -24,7 +23,7 @@ from gpg_meister.models.kdf_params import (
     KDFProfile,
     params_for_profile,
 )
-from gpg_meister.models.key_info import KeyAlgorithm, KeyInfo
+from gpg_meister.models.key_info import KeyInfo
 from gpg_meister.models.message import (
     DecryptResult,
     EncryptResult,
@@ -35,6 +34,7 @@ from gpg_meister.models.vault import CipherAlgorithm
 from gpg_meister.security.secure_bytes import SecureBytes
 from gpg_meister.services.key_unlock_service import UnlockMethods
 from gpg_meister.ui import clipboard, qt_helpers
+from gpg_meister.ui.backup_reminder import is_backup_overdue
 from gpg_meister.ui.keys.key_create_view import KeyCreateDialog
 from gpg_meister.ui.keys.key_list_view import KeyListView
 from gpg_meister.ui.keys.key_list_viewmodel import KeyListViewModel
@@ -55,16 +55,15 @@ from gpg_meister.ui.messages.verify_viewmodel import VerifyViewModel
 from gpg_meister.ui.vault.vault_export_view import VaultExportView
 from gpg_meister.ui.vault.vault_export_viewmodel import VaultExportViewModel
 from gpg_meister.ui.widgets.token_unlock_dialog import TokenUnlockDialog
+from tests.helpers import make_key
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 def _key(letter: str, name: str) -> KeyInfo:
-    return KeyInfo(
-        fingerprint=letter * 40,
+    return make_key(
+        letter * 40,
         user_ids=(f"{name} <{name}@example.org>",),
-        algorithm=KeyAlgorithm.EDDSA,
-        length=255,
         created_at=NOW,
         has_private_key=True,
     )
@@ -451,8 +450,8 @@ def test_every_kdf_profile_stays_importable(profile: KDFProfile) -> None:
 
 def test_backup_interval_setting_is_honoured() -> None:
     stamp = "2026-01-01T00:00:00Z"
-    assert not _is_backup_overdue(stamp, 30, NOW + timedelta(days=29))
-    assert _is_backup_overdue(stamp, 30, NOW + timedelta(days=31))
+    assert not is_backup_overdue(stamp, 30, NOW + timedelta(days=29))
+    assert is_backup_overdue(stamp, 30, NOW + timedelta(days=31))
 
 
 def test_new_clipboard_delay_applies_without_restart(qtbot: QtBot) -> None:
@@ -609,3 +608,66 @@ def test_known_public_keys_can_be_updated(qtbot: QtBot) -> None:
     dialog._text_edit.setPlainText("-----BEGIN PGP PUBLIC KEY BLOCK-----")
     dialog._analyze()
     assert dialog._buttons.button(QDialogButtonBox.StandardButton.Ok).isEnabled()
+
+
+# ----------------------------------------------------------- shared UI helpers
+
+
+def test_key_refresh_keeps_the_folder_recipient(qtbot: QtBot) -> None:
+    view = _folder(qtbot)
+    view._recip_combo.setCurrentIndex(1)
+    with qtbot.waitSignal(view._vm.keys_loaded):
+        view._vm.load_keys()
+    assert view._recip_combo.currentData() == BOB
+
+
+def test_decrypt_tab_lists_keys_off_the_ui_thread(qtbot: QtBot) -> None:
+    threads: list[int] = []
+
+    class _Recorded(_Keys):
+        def list_keys(self) -> list[KeyInfo]:
+            threads.append(threading.get_ident())
+            return super().list_keys()
+
+    view = DecryptView(
+        DecryptViewModel(_Messages()),  # type: ignore[arg-type]
+        unlock=_Unlock(),  # type: ignore[arg-type]
+        key_service=_Recorded(),  # type: ignore[arg-type]
+    )
+    qtbot.addWidget(view)
+    view.show()
+    qtbot.waitUntil(lambda: not view._btn_token.isHidden())
+    assert view._token_keys == [ANNA]
+    assert threading.get_ident() not in threads
+
+
+def test_checksum_mismatch_is_asked_once_per_attempt(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from PySide6.QtWidgets import QMessageBox
+
+    from gpg_meister.ui.vault.vault_import_view import _PassphrasePage
+
+    skipped: list[bool] = []
+
+    def preview(*, skip_checksum: bool, **_: object) -> object:
+        skipped.append(skip_checksum)
+        raise ValueError("vault checksum mismatch")
+
+    asked: list[bool] = []
+
+    def _yes(*_: object, **__: object) -> QMessageBox.StandardButton:
+        asked.append(True)
+        return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(QMessageBox, "warning", _yes)
+    page = _PassphrasePage(SimpleNamespace(preview=preview))  # type: ignore[arg-type]
+    qtbot.addWidget(page)
+    monkeypatch.setattr(page, "field", lambda _name: "/data/v.gpgm")
+    page._pp_field._field.setText("one two three four")
+
+    for attempt in (1, 2):
+        assert not page.validatePage()
+        qtbot.waitUntil(lambda n=attempt: len(skipped) == 2 * n and not page._working)  # type: ignore[misc]
+        assert len(asked) == attempt
+    assert skipped == [False, True, False, True]

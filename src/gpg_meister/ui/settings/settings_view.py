@@ -26,6 +26,7 @@ from gpg_meister.models.config import AppearanceMode
 from gpg_meister.models.kdf_params import KDFProfile
 from gpg_meister.models.vault import CipherAlgorithm
 from gpg_meister.ui.settings.settings_viewmodel import SettingsViewModel
+from gpg_meister.ui.theme import COLOR_ERROR, COLOR_OK, text_style
 
 _EnumT = TypeVar("_EnumT", bound=StrEnum)
 
@@ -233,8 +234,8 @@ class SettingsView(QWidget):
 
     def _set_status(self, msg: str, *, ok: bool) -> None:
         self._status_label.setText(msg)
-        color = "#006600" if ok else "#cc0000"
-        self._status_label.setStyleSheet(f"color: {color};")
+        color = COLOR_OK if ok else COLOR_ERROR
+        self._status_label.setStyleSheet(text_style(color))
 
     def _confirm_factory_reset(self) -> None:
         answer = QMessageBox.warning(
