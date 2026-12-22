@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TypeVar
 
 from gpg_meister.models.kdf_params import KDFParams
 from gpg_meister.models.key_info import KeyAlgorithm, normalise_fingerprint
@@ -44,7 +45,7 @@ from gpg_meister.security.key_unlock import (
     wrap_with_token,
 )
 from gpg_meister.security.secure_bytes import SecureBytes
-from gpg_meister.services.errors import ServiceError
+from gpg_meister.services.errors import GPGPassphraseError, GPGProcessError, ServiceError
 from gpg_meister.services.fido_service import (
     FidoPinError,
     FidoService,
@@ -65,6 +66,8 @@ from gpg_meister.storage.audit_log import (
     emit_best_effort,
 )
 from gpg_meister.storage.metadata_store import MetadataStore
+
+_T = TypeVar("_T")
 
 # Signed during verification. Never leaves the process; only the fact that
 # signing succeeded matters.
@@ -342,6 +345,45 @@ class KeyUnlockService:
         self._emit("key_unlocked_with_passphrase", outcome=OUTCOME_FAILED)
         raise KeyUnlockError("that passphrase did not open this key") from last_error
 
+    def with_emergency_fallback(
+        self,
+        attempt: Callable[[SecureBytes | None], _T],
+        passphrase: SecureBytes | None,
+        *,
+        fingerprint: str | None = None,
+    ) -> _T:
+        """Run ``attempt`` with the typed passphrase, then as an emergency one.
+
+        A key created with a token has a generated passphrase, so what its owner
+        types is the *emergency* passphrase, which GnuPG itself rejects. When the
+        first attempt fails, the typed value is tried against the emergency slots
+        and the attempt repeated with the passphrase they yield. ``fingerprint``
+        limits that to one key; without it (decryption, where the key is not
+        known up front) every key with an emergency slot is a candidate.
+
+        GnuPG is only run again once a slot has actually opened, and never after
+        a smartcard error, so no card PIN attempt is ever spent on this.
+        """
+        try:
+            return attempt(passphrase)
+        except (GPGPassphraseError, GPGProcessError):
+            if passphrase is None:
+                raise
+            candidates = [fingerprint] if fingerprint else self._store.unlock_fingerprints()
+            for candidate in candidates:
+                if not self.methods_for(candidate).has_passphrase:
+                    continue
+                try:
+                    secret = self.unlock_with_passphrase(candidate, passphrase)
+                except KeyUnlockError:
+                    continue
+                with secret:
+                    try:
+                        return attempt(secret)
+                    except (GPGPassphraseError, GPGProcessError):
+                        continue
+            raise
+
     # ------------------------------------------------------------------- removal
 
     def forget_key(self, fingerprint: str) -> None:
@@ -353,6 +395,19 @@ class KeyUnlockService:
         # Best-effort by necessity: `_persist` reads any exception from here as
         # "the slots were never stored" and deletes the key it just created.
         emit_best_effort(self._audit, event, outcome=outcome, **payload)
+
+
+def run_with_passphrase(
+    unlock: KeyUnlockService | None,
+    attempt: Callable[[SecureBytes | None], _T],
+    passphrase: SecureBytes | None,
+    *,
+    fingerprint: str | None = None,
+) -> _T:
+    """``with_emergency_fallback`` for services that may have no unlock service."""
+    if unlock is None:
+        return attempt(passphrase)
+    return unlock.with_emergency_fallback(attempt, passphrase, fingerprint=fingerprint)
 
 
 def _is_fatal_token_error(exc: ServiceError) -> bool:

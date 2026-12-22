@@ -47,6 +47,8 @@ class TokenUnlockDialog(QDialog):
     """
 
     unlocked: Signal = Signal()
+    # Emitted from the worker thread; Qt queues it to the slot on the UI thread.
+    _touch_requested: Signal = Signal()
 
     def __init__(
         self,
@@ -63,6 +65,7 @@ class TokenUnlockDialog(QDialog):
         self._keys = keys
         self._pool = QThreadPool.globalInstance()
         self._secret: SecureBytes | None = None
+        self._running = False
         self._build_ui()
 
     # ------------------------------------------------------------------ layout
@@ -108,6 +111,7 @@ class TokenUnlockDialog(QDialog):
         layout.addWidget(self._buttons)
 
         self._pin.passphrase_changed.connect(self._update_ok)
+        self._touch_requested.connect(self._on_touch_requested)
 
     @staticmethod
     def _describe(key: KeyInfo) -> str:
@@ -135,7 +139,7 @@ class TokenUnlockDialog(QDialog):
         def _derive() -> SecureBytes:
             with pin:
                 return self._unlock.unlock_with_token(
-                    fingerprint, pin=pin, on_touch=self._on_touch_requested
+                    fingerprint, pin=pin, on_touch=self._touch_requested.emit
                 )
 
         worker = Worker(_derive)
@@ -144,10 +148,16 @@ class TokenUnlockDialog(QDialog):
         self._pool.start(worker)
 
     def _on_touch_requested(self) -> None:
-        # Called from the worker thread; Qt queues the change onto the UI thread.
         self._hint.setText(_TOUCH_HINT)
 
+    def reject(self) -> None:
+        # Escape and the title-bar button bypass the disabled Cancel button.
+        # Leaving now would strand the passphrase the worker is about to return.
+        if not self._running:
+            super().reject()
+
     def _set_running(self, running: bool) -> None:
+        self._running = running
         self._busy.setVisible(running)
         self._ok.setEnabled(not running and bool(self._pin.text()))
         self._buttons.button(QDialogButtonBox.StandardButton.Cancel).setEnabled(not running)
@@ -184,6 +194,21 @@ class TokenUnlockDialog(QDialog):
         super().closeEvent(event)  # type: ignore[arg-type]
 
 
+def request_token_secret(
+    unlock: KeyUnlockService, keys: list[KeyInfo], parent: QWidget | None = None
+) -> SecureBytes | None:
+    """Run the dialog; the caller owns the returned passphrase. None if cancelled."""
+    dialog = TokenUnlockDialog(unlock, keys, parent=parent)
+    if dialog.exec() != QDialog.DialogCode.Accepted:
+        return None
+    return dialog.take_secret()
+
+
+def is_token_backed(unlock: KeyUnlockService | None, key: KeyInfo) -> bool:
+    """Whether a security key can unlock ``key``."""
+    return unlock is not None and unlock.methods_for(key.fingerprint).has_token
+
+
 def token_backed_keys(unlock: KeyUnlockService, keys: list[KeyInfo]) -> list[KeyInfo]:
     """The subset of ``keys`` that a security key can unlock."""
-    return [key for key in keys if unlock.methods_for(key.fingerprint).has_token]
+    return [key for key in keys if is_token_backed(unlock, key)]

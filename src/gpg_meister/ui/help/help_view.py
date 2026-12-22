@@ -77,7 +77,7 @@ The following threats are <b>not</b> covered by the application itself:</p>
   <li><b>Key server trust</b> — GPG Meister does not automatically fetch keys from
       key servers. You are responsible for verifying key authenticity out-of-band.</li>
 </ul>
-<p>For a complete threat model, see planv2.md §11.</p>
+<p>For the complete threat model, see docs/threat-model.md in the project repository.</p>
 """
 
 _TROUBLESHOOTING_HTML = """
@@ -183,10 +183,10 @@ class HelpView(QTabWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setDocumentMode(True)
-        self.addTab(_html_browser(_CSS + _FIRST_STEPS_HTML), "First Steps")
-        self.addTab(_html_browser(_build_glossary_html()), "Glossary")
-        self.addTab(_html_browser(_CSS + _SECURITY_HTML), "Security Boundaries")
-        self.addTab(_html_browser(_CSS + _TROUBLESHOOTING_HTML), "Troubleshooting")
+        self.addTab(_html_browser(_CSS + _FIRST_STEPS_HTML), self.tr("First Steps"))
+        self.addTab(_html_browser(_build_glossary_html()), self.tr("Glossary"))
+        self.addTab(_html_browser(_CSS + _SECURITY_HTML), self.tr("Security Boundaries"))
+        self.addTab(_html_browser(_CSS + _TROUBLESHOOTING_HTML), self.tr("Troubleshooting"))
 
 
 def _html_browser(content: str) -> QTextBrowser:

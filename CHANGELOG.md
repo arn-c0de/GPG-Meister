@@ -71,6 +71,33 @@ Documented in [docs/security-key.md](docs/security-key.md), including what this
 does *not* protect against: the private key stays on disk, so an OpenPGP card
 remains the stronger option where the hardware supports one.
 
+### Fixed
+
+**Logic and usability errors in the interface**
+
+- Encrypt and Folders: changing the recipients withdraws the "verified"
+  confirmation, and sending uses it up. Turning *Sign* off and on again no
+  longer sends the message unsigned.
+- Verify: the verdict disappears as soon as the text or signature is edited.
+- Decrypt: messages from a signer whose public key is missing can be read; the
+  signature is reported as not verifiable.
+- The emergency passphrase of a key created with a security key now works
+  wherever a passphrase is asked for. Signing, *Encrypt and sign*, and folder
+  decryption can also use the security key directly.
+- Vault import: "Open anyway" after a checksum mismatch now applies to the
+  import as well, not only to the preview.
+- Vault export: after a failed attempt the keys are shown as locked again.
+- Settings that had no effect now work: vault cipher, KDF profile, backup
+  reminder interval, reduced animations, and language (strings present in the
+  catalogs). The clipboard delay applies without a restart. The import limit
+  was raised to four Argon2 iterations so that vaults written with the
+  *Balanced* profile can be opened.
+- Keys: a custom label survives key creation, known public keys can be imported
+  again to update them, the selection stays on the same key after a refresh,
+  and old errors disappear after a successful reload.
+- The key list is refreshed after the first-launch wizard and a vault import.
+- An operation can no longer be started twice while it is running.
+
 ## [1.0.5] - 2026-07-29
 
 Smartcard release: hardware tokens (YubiKey, Nitrokey, and other OpenPGP cards)

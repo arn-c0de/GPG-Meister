@@ -67,13 +67,13 @@ class PassphraseField(QWidget):
         self._field = QLineEdit()
         self._field.setEchoMode(QLineEdit.EchoMode.Password)
         self._field.setAccessibleName("Passphrase")
-        self._field.setPlaceholderText("Enter passphrase…")
+        self._field.setPlaceholderText(self.tr("Enter passphrase…"))
         self._field.textChanged.connect(self._on_text_changed)
         input_row.addWidget(self._field)
 
-        self._toggle_btn = QPushButton("Show")
+        self._toggle_btn = QPushButton(self.tr("Show"))
         self._toggle_btn.setCheckable(True)
-        self._toggle_btn.setFixedWidth(56)
+        self._toggle_btn.setMinimumWidth(56)
         self._toggle_btn.setAccessibleName("Show passphrase")
         self._toggle_btn.toggled.connect(self._toggle_visibility)
         input_row.addWidget(self._toggle_btn)
@@ -97,12 +97,12 @@ class PassphraseField(QWidget):
     def _toggle_visibility(self, checked: bool) -> None:
         if checked:
             self._field.setEchoMode(QLineEdit.EchoMode.Normal)
-            self._toggle_btn.setText("Hide")
+            self._toggle_btn.setText(self.tr("Hide"))
             # Auto-revert to masked so a revealed passphrase is not left on screen.
             self._reveal_timer.start()
         else:
             self._field.setEchoMode(QLineEdit.EchoMode.Password)
-            self._toggle_btn.setText("Show")
+            self._toggle_btn.setText(self.tr("Show"))
             self._reveal_timer.stop()
 
     def _on_text_changed(self, text: str) -> None:
@@ -127,7 +127,7 @@ class PassphraseField(QWidget):
         result = assess(text)
         bar_val, label_text, style = _STRENGTH_DISPLAY.get(result.strength, (0, "", ""))
         self._strength_bar.setValue(bar_val)
-        self._strength_label.setText(label_text)
+        self._strength_label.setText(self.tr(label_text) if label_text else "")
         self._strength_label.setStyleSheet(style)
         self._strength_label.show()
 

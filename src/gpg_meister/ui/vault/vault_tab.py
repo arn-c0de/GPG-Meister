@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QTabWidget, QWidget
 
 from gpg_meister.services.vault_service import VaultService
@@ -12,6 +13,8 @@ from gpg_meister.ui.vault.vault_import_view import VaultImportWizard
 
 class _ImportLaunchWidget(QWidget):
     """Simple wrapper that launches the import wizard on demand."""
+
+    keys_imported: Signal = Signal()
 
     def __init__(
         self, vault_svc: VaultService, parent: QWidget | None = None
@@ -41,18 +44,21 @@ class _ImportLaunchWidget(QWidget):
 
     def _launch(self, vault_svc: VaultService) -> None:
         wizard = VaultImportWizard(vault_svc, parent=self)
-        if wizard.exec() == VaultImportWizard.DialogCode.Accepted:
-            fps = wizard.imported_fingerprints()
-            if fps:
-                self._result_label.setText(
-                    f"Imported {len(fps)} key(s). Refresh the Keys tab to see them."
-                )
-                self._result_label.setStyleSheet("color: #006600;")
-                self._result_label.show()
+        wizard.exec()
+        # The import runs on the last page, so closing the wizard there instead
+        # of pressing Finish does not undo it.
+        fps = wizard.imported_fingerprints()
+        if fps:
+            self._result_label.setText(f"Imported {len(fps)} key(s).")
+            self._result_label.setStyleSheet("color: #006600;")
+            self._result_label.show()
+            self.keys_imported.emit()
 
 
 class VaultTabView(QTabWidget):
     """Top-level Vault tab with Export and Import sub-tabs."""
+
+    keys_imported: Signal = Signal()
 
     def __init__(
         self,
@@ -63,4 +69,6 @@ class VaultTabView(QTabWidget):
         super().__init__(parent)
         self.setDocumentMode(True)
         self.addTab(VaultExportView(export_vm), "Export")
-        self.addTab(_ImportLaunchWidget(vault_svc), "Import")
+        import_widget = _ImportLaunchWidget(vault_svc)
+        import_widget.keys_imported.connect(self.keys_imported)
+        self.addTab(import_widget, "Import")

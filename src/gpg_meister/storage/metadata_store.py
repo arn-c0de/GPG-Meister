@@ -286,6 +286,14 @@ class MetadataStore:
             ).fetchone()
         return row is not None
 
+    def unlock_fingerprints(self) -> list[str]:
+        """Fingerprints of every key that has at least one stored unlock method."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT DISTINCT fingerprint FROM key_unlock_slot ORDER BY fingerprint"
+            ).fetchall()
+        return [str(row["fingerprint"]) for row in rows]
+
     def delete_unlock_slot(self, slot_id: int) -> None:
         with self._tx() as conn:
             conn.execute("DELETE FROM key_unlock_slot WHERE id = ?", (slot_id,))

@@ -8,7 +8,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
-    QDialog,
     QFileDialog,
     QGroupBox,
     QHBoxLayout,
@@ -26,7 +25,7 @@ from gpg_meister.services.vault_service import VaultDescriptor
 from gpg_meister.ui.qt_helpers import busy_bar, error_label
 from gpg_meister.ui.vault.vault_export_viewmodel import VaultExportViewModel
 from gpg_meister.ui.widgets.passphrase_field import PassphraseField
-from gpg_meister.ui.widgets.token_unlock_dialog import TokenUnlockDialog
+from gpg_meister.ui.widgets.token_unlock_dialog import request_token_secret
 
 _COLOR_UNLOCKED = QColor("#1a7a1a")
 _COLOR_LOCKED = QColor("#8a4a00")
@@ -55,7 +54,7 @@ class VaultExportView(QWidget):
         self._build_token_unlock_section(layout)
 
         btn_row = QHBoxLayout()
-        self._btn_export = QPushButton("Create Vault")
+        self._btn_export = QPushButton(self.tr("Create Vault"))
         self._btn_export.setEnabled(False)
         btn_row.addWidget(self._btn_export)
         btn_row.addStretch()
@@ -73,7 +72,7 @@ class VaultExportView(QWidget):
         layout.addWidget(self._result_label)
 
     def _build_key_section(self, layout: QVBoxLayout) -> None:
-        key_box = QGroupBox("Keys to include in vault")
+        key_box = QGroupBox(self.tr("Keys to include in vault"))
         key_layout = QVBoxLayout(key_box)
         key_layout.addWidget(
             QLabel("Select keys (Ctrl+click for multiple). Click a key to enter its passphrase.")
@@ -113,12 +112,12 @@ class VaultExportView(QWidget):
         layout.addWidget(unlock_box)
 
     def _build_path_section(self, layout: QVBoxLayout) -> None:
-        path_box = QGroupBox("Output file")
+        path_box = QGroupBox(self.tr("Output file"))
         path_layout = QHBoxLayout(path_box)
         self._path_field = QLineEdit()
         self._path_field.setPlaceholderText("Choose vault file path…")
         self._path_field.setReadOnly(True)
-        self._btn_browse = QPushButton("Browse…")
+        self._btn_browse = QPushButton(self.tr("Browse…"))
         path_layout.addWidget(self._path_field, stretch=1)
         path_layout.addWidget(self._btn_browse)
         layout.addWidget(path_box)
@@ -358,10 +357,17 @@ class VaultExportView(QWidget):
         if self._active_fp:
             self._vm.set_key_passphrase(self._active_fp, self._unlock_pp.text())
 
+    def _select_item(self, fp: str) -> None:
+        """Include the key being unlocked; a second click had deselected it."""
+        item = self._item_for_fp(fp)
+        if item is not None:
+            item.setSelected(True)
+
     def _on_unlock_clicked(self) -> None:
         if not self._active_fp:
             return
         fp = self._active_fp
+        self._select_item(fp)
         self._vm.set_key_passphrase(fp, self._unlock_pp.text())
         if self._vm.unlock_key(fp):
             # Null active_fp BEFORE clear() so the passphrase_changed signal that
@@ -388,15 +394,13 @@ class VaultExportView(QWidget):
         key = self._vm.key_info(fp)
         if key is None:  # pragma: no cover - the list is built from these
             return
-        dialog = TokenUnlockDialog(unlock, [key], parent=self)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        secret = dialog.take_secret()
-        if secret is None:  # pragma: no cover - accepted implies a secret
+        secret = request_token_secret(unlock, [key], self)
+        if secret is None:
             return
         # Null active_fp before clearing the field, for the same reason the
         # typed path does: clear() fires passphrase_changed.
         self._active_fp = None
+        self._select_item(fp)
         self._vm.set_key_secret(fp, secret)
         self._unlock_pp.clear()
         self._unlock_pp.setEnabled(False)
@@ -459,7 +463,7 @@ class VaultExportView(QWidget):
             return
         self._error_label.hide()
         self._result_label.setText(
-            f"Vault created successfully.\n"
+            self.tr("Vault created successfully.") + "\n"
             f"File: {result.path}\n"
             f"Keys: {result.key_count}\n"
             f"SHA-256: {result.sha256[:32]}…"
@@ -474,6 +478,13 @@ class VaultExportView(QWidget):
         self._error_label.setText(msg)
         self._error_label.show()
         self._result_label.hide()
+        # Passphrases never outlive an attempt, so the keys are locked again.
+        self._active_fp = None
+        self._unlock_pp.clear()
+        self._unlock_pp.setEnabled(False)
+        self._btn_unlock.setEnabled(False)
+        self._btn_token_unlock.hide()
+        self._unlock_label.setText("Click a key above to enter its passphrase.")
 
     def _submit(self) -> None:
         self._vm.submit()

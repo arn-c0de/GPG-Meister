@@ -21,14 +21,22 @@ from gpg_meister.models.message import (
 )
 from gpg_meister.security.secure_bytes import SecureBytes
 from gpg_meister.services.gpg_service import GPGService
+from gpg_meister.services.key_unlock_service import KeyUnlockService, run_with_passphrase
 from gpg_meister.services.validation import validate_fingerprint
 from gpg_meister.storage.audit_log import OUTCOME_FAILED, OUTCOME_OK, AuditLog
 
 
 class MessageService:
-    def __init__(self, *, gpg: GPGService, audit: AuditLog) -> None:
+    def __init__(
+        self,
+        *,
+        gpg: GPGService,
+        audit: AuditLog,
+        unlock: KeyUnlockService | None = None,
+    ) -> None:
         self._gpg = gpg
         self._audit = audit
+        self._unlock = unlock
 
     # ----------------------------------------------------------------- encrypt
 
@@ -49,12 +57,17 @@ class MessageService:
             raise ValueError("recipient trust must be confirmed before encryption")
 
         try:
-            armored = self._gpg.encrypt(
-                plaintext,
-                recipient_fingerprints=recipients,
-                sign_with=signer,
-                passphrase=passphrase,
-                always_trust=always_trust,
+            armored = run_with_passphrase(
+                self._unlock,
+                lambda pw: self._gpg.encrypt(
+                    plaintext,
+                    recipient_fingerprints=recipients,
+                    sign_with=signer,
+                    passphrase=pw,
+                    always_trust=always_trust,
+                ),
+                passphrase if signer else None,
+                fingerprint=signer,
             )
         except Exception as exc:
             if signer:
@@ -90,8 +103,10 @@ class MessageService:
         passphrase: SecureBytes | None = None,
     ) -> DecryptResult:
         try:
-            plaintext, signer, signature_status, decrypted_with = self._gpg.decrypt(
-                ciphertext, passphrase=passphrase
+            plaintext, signer, signature_status, decrypted_with = run_with_passphrase(
+                self._unlock,
+                lambda pw: self._gpg.decrypt(ciphertext, passphrase=pw),
+                passphrase,
             )
         except Exception as exc:
             self._audit.emit(
@@ -132,11 +147,16 @@ class MessageService:
     ) -> SignResult:
         _validate_text_payload(data)
         try:
-            armored = self._gpg.sign(
-                data,
+            armored = run_with_passphrase(
+                self._unlock,
+                lambda pw: self._gpg.sign(
+                    data,
+                    fingerprint=fingerprint,
+                    passphrase=pw if pw is not None else passphrase,
+                    detached=detached,
+                ),
+                passphrase,
                 fingerprint=fingerprint,
-                passphrase=passphrase,
-                detached=detached,
             )
         except Exception as exc:
             self._audit.emit(

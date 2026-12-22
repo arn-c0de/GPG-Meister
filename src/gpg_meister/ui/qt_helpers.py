@@ -7,9 +7,12 @@ the font candidate list and the cell flag are defined exactly once.
 
 from __future__ import annotations
 
+import contextlib
+import weakref
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont, QFontDatabase
-from PySide6.QtWidgets import QLabel, QProgressBar, QTableWidgetItem
+from PySide6.QtWidgets import QApplication, QLabel, QProgressBar, QTableWidgetItem
 
 from gpg_meister.models.key_info import KeyInfo
 
@@ -58,10 +61,45 @@ def signing_key_label(key: KeyInfo) -> str:
     return key.display_label
 
 
+_reduce_motion = False
+_busy_bars: weakref.WeakSet[QProgressBar] = weakref.WeakSet()
+
+
+def _apply_motion(bar: QProgressBar) -> None:
+    # Range 0..0 is Qt's animated "indeterminate" mode; a full static bar says
+    # "busy" without moving.
+    if _reduce_motion:
+        bar.setRange(0, 1)
+        bar.setValue(1)
+    else:
+        bar.setRange(0, 0)
+
+
+def set_reduce_motion(on: bool) -> None:
+    """Apply the "Reduce animations" setting to existing and future widgets."""
+    global _reduce_motion
+    if on == _reduce_motion:
+        return
+    _reduce_motion = on
+    for effect in (
+        Qt.UIEffect.UI_AnimateMenu,
+        Qt.UIEffect.UI_FadeMenu,
+        Qt.UIEffect.UI_AnimateCombo,
+        Qt.UIEffect.UI_AnimateTooltip,
+        Qt.UIEffect.UI_FadeTooltip,
+    ):
+        QApplication.setEffectEnabled(effect, not on)
+    for bar in list(_busy_bars):
+        with contextlib.suppress(RuntimeError):  # the C++ widget is already gone
+            _apply_motion(bar)
+
+
 def busy_bar() -> QProgressBar:
-    """A hidden 4px indeterminate progress bar for background operations."""
+    """A hidden 4px progress bar for background operations of unknown length."""
     bar = QProgressBar()
-    bar.setRange(0, 0)
+    bar.setTextVisible(False)
+    _apply_motion(bar)
+    _busy_bars.add(bar)
     bar.setFixedHeight(4)
     bar.hide()
     return bar

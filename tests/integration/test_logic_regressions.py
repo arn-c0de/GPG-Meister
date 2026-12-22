@@ -1,0 +1,140 @@
+"""Regressions that only show up against a real GnuPG."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from gpg_meister.models.kdf_params import KDFProfile, params_for_profile
+from gpg_meister.models.key_info import KeyAlgorithm
+from gpg_meister.models.message import SignatureStatus
+from gpg_meister.models.vault import CipherAlgorithm
+from gpg_meister.security.kdf import default_params
+from gpg_meister.security.key_unlock import generate_key_secret, wrap_with_passphrase
+from gpg_meister.security.secure_bytes import SecureBytes, secure_from_text
+from gpg_meister.services.gpg_service import GPGService, GPGServiceConfig
+from gpg_meister.services.key_unlock_service import KeyUnlockService
+from gpg_meister.services.message_service import MessageService
+from gpg_meister.services.vault_service import VaultChecksumMismatchError, VaultService
+from gpg_meister.storage.audit_log import AuditLog
+from gpg_meister.storage.metadata_store import MetadataStore
+
+PASSPHRASE = "pw pw pw pw"
+EMERGENCY = "my emergency words here"
+MASTER = "master words go here"
+
+
+def _generate(gpg: GPGService, name: str, passphrase: SecureBytes) -> str:
+    return gpg.generate_key(
+        name=name,
+        email=f"{name}@example.org",
+        algorithm=KeyAlgorithm.EDDSA,
+        length=255,
+        expiry="1y",
+        passphrase=passphrase,
+    )
+
+
+@pytest.fixture
+def audit(tmp_path: Path) -> Iterator[AuditLog]:
+    log = AuditLog(tmp_path / "audit.log")
+    yield log
+    log.close()
+
+
+def _second_home(tmp_path: Path, gpg_binary: Path) -> GPGService:
+    home = tmp_path / "gnupg-b"
+    home.mkdir(mode=0o700)
+    return GPGService(GPGServiceConfig(binary_path=gpg_binary, home_dir=home))
+
+
+def test_message_from_an_unknown_signer_still_decrypts(
+    isolated_gpg: GPGService, gpg_binary: Path, tmp_path: Path, audit: AuditLog
+) -> None:
+    sender = _second_home(tmp_path, gpg_binary)
+    recipient_fp = _generate(isolated_gpg, "annaa", secure_from_text(PASSPHRASE))
+    sender_fp = _generate(sender, "bobby", secure_from_text(PASSPHRASE))
+    sender.import_key(isolated_gpg.export_public_key(recipient_fp))
+    ciphertext = sender.encrypt(
+        b"hello",
+        recipient_fingerprints=[recipient_fp],
+        sign_with=sender_fp,
+        passphrase=secure_from_text(PASSPHRASE),
+        always_trust=True,
+    )
+
+    result = MessageService(gpg=isolated_gpg, audit=audit).decrypt(
+        ciphertext.encode(), passphrase=secure_from_text(PASSPHRASE)
+    )
+
+    assert result.plaintext == b"hello"
+    assert result.signature_status is SignatureStatus.ERROR
+    assert not result.signature_valid
+
+
+def test_emergency_passphrase_can_be_typed_directly(
+    isolated_gpg: GPGService, tmp_path: Path, audit: AuditLog
+) -> None:
+    store = MetadataStore(tmp_path / "metadata.sqlite3")
+    try:
+        secret = generate_key_secret()
+        slot = wrap_with_passphrase(secret, secure_from_text(EMERGENCY), params=default_params())
+        fingerprint = _generate(isolated_gpg, "tokky", secret)
+        store.add_unlock_slot(fingerprint, slot)
+        unlock = KeyUnlockService(
+            gpg=isolated_gpg,
+            fido=None,  # type: ignore[arg-type]
+            store=store,
+        )
+        messages = MessageService(gpg=isolated_gpg, audit=audit, unlock=unlock)
+        ciphertext = isolated_gpg.encrypt(
+            b"hello", recipient_fingerprints=[fingerprint], always_trust=True
+        )
+
+        result = messages.decrypt(
+            ciphertext.encode(), passphrase=secure_from_text(EMERGENCY)
+        )
+        assert result.plaintext == b"hello"
+
+        vault = VaultService(gpg=isolated_gpg, audit=audit, unlock=unlock)
+        descriptor = vault.create(
+            target_path=tmp_path / "emergency.gpgm",
+            master_passphrase=secure_from_text(MASTER),
+            gpg_passphrases={fingerprint: secure_from_text(EMERGENCY)},
+            fingerprints=[fingerprint],
+        )
+        assert descriptor.key_count == 1
+    finally:
+        store.close()
+
+
+def test_balanced_vault_round_trips_and_skipped_checksum_reaches_the_import(
+    isolated_gpg: GPGService, gpg_binary: Path, tmp_path: Path, audit: AuditLog
+) -> None:
+    fingerprint = _generate(isolated_gpg, "annaa", secure_from_text(PASSPHRASE))
+    path = tmp_path / "v.gpgm"
+    VaultService(gpg=isolated_gpg, audit=audit).create(
+        target_path=path,
+        master_passphrase=secure_from_text(MASTER),
+        gpg_passphrases={fingerprint: secure_from_text(PASSPHRASE)},
+        fingerprints=[fingerprint],
+        cipher=CipherAlgorithm.AES_256_GCM,
+        kdf_params=params_for_profile(KDFProfile.BALANCED),
+    )
+    path.with_name(path.name + ".sha256").write_text(f"{'0' * 64}  {path.name}\n")
+    target = VaultService(gpg=_second_home(tmp_path, gpg_binary), audit=audit)
+
+    with pytest.raises(VaultChecksumMismatchError):
+        target.import_keys(
+            source_path=path,
+            master_passphrase=secure_from_text(MASTER),
+            fingerprints=[fingerprint],
+        )
+    assert target.import_keys(
+        source_path=path,
+        master_passphrase=secure_from_text(MASTER),
+        fingerprints=[fingerprint],
+        skip_checksum=True,
+    ) == [fingerprint]

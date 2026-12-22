@@ -36,6 +36,12 @@ _EXPIRY_CHOICES = [
     ("Never", "0"),
 ]
 
+_ENROLL_HINT = (
+    "The key's passphrase is generated and never shown. Your security key "
+    "reproduces it on demand — you enter its PIN and touch it. Enrolling "
+    "asks for two touches."
+)
+
 
 class KeyCreateDialog(QDialog):
     """Modal dialog for creating a new GPG key pair.
@@ -49,7 +55,7 @@ class KeyCreateDialog(QDialog):
 
     def __init__(self, key_service: KeyService, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("New Key Pair")
+        self.setWindowTitle(self.tr("New Key Pair"))
         self.setMinimumWidth(440)
         self._vm = KeyCreateViewModel(key_service, parent=self)
         self._build_ui()
@@ -66,7 +72,7 @@ class KeyCreateDialog(QDialog):
         self._buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
-        self._buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Create Key")
+        self._buttons.button(QDialogButtonBox.StandardButton.Ok).setText(self.tr("Create Key"))
         self._buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(False)
         self._buttons.accepted.connect(self._on_submit)
         self._buttons.rejected.connect(self.reject)
@@ -77,9 +83,9 @@ class KeyCreateDialog(QDialog):
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
 
         self._name_field = _line_edit("Name", "Your Name")
-        form.addRow("Name:", self._name_field)
+        form.addRow(self.tr("Name:"), self._name_field)
         self._email_field = _line_edit("Email", "you@example.com")
-        form.addRow("Email:", self._email_field)
+        form.addRow(self.tr("Email:"), self._email_field)
         self._label_field = _line_edit("Label", "Optional internal label")
         form.addRow("Label:", self._label_field)
         self._platform_field = _line_edit("Platform", "GitHub, Laptop, Server, ...")
@@ -97,13 +103,13 @@ class KeyCreateDialog(QDialog):
         for label, _algo, _length in _ALGO_CHOICES:
             self._algo_combo.addItem(label)
         self._algo_combo.setCurrentIndex(0)
-        form.addRow("Algorithm:", self._algo_combo)
+        form.addRow(self.tr("Algorithm:"), self._algo_combo)
 
         self._expiry_combo = QComboBox()
         for label, _val in _EXPIRY_CHOICES:
             self._expiry_combo.addItem(label)
         self._expiry_combo.setCurrentIndex(1)
-        form.addRow("Expires:", self._expiry_combo)
+        form.addRow(self.tr("Expires:"), self._expiry_combo)
         return form
 
     def _add_token_fields(self, layout: QVBoxLayout) -> None:
@@ -112,11 +118,7 @@ class KeyCreateDialog(QDialog):
         self._use_token.setVisible(self._vm.supports_token)
         layout.addWidget(self._use_token)
 
-        self._token_hint = QLabel(
-            "The key's passphrase is generated and never shown. Your security key "
-            "reproduces it on demand — you enter its PIN and touch it. Enrolling "
-            "asks for two touches."
-        )
+        self._token_hint = QLabel(_ENROLL_HINT)
         self._token_hint.setWordWrap(True)
         self._token_hint.setVisible(False)
         layout.addWidget(self._token_hint)
@@ -254,7 +256,7 @@ class KeyCreateDialog(QDialog):
         pp = self._passphrase_field.text()
         confirm = self._confirm_field.text()
         if confirm and pp != confirm:
-            self._mismatch_label.setText("Passphrases do not match.")
+            self._mismatch_label.setText(self.tr("Passphrases do not match."))
         else:
             self._mismatch_label.setText("")
 
@@ -276,12 +278,16 @@ class KeyCreateDialog(QDialog):
         self._vm.submit()
         self._passphrase_field.clear()
         self._confirm_field.clear()
+        # The viewmodel has consumed the PIN; a field still showing one would
+        # look ready to retry while the submit silently does nothing.
+        self._pin_field.clear()
 
     def _on_success(self, key: KeyInfo) -> None:
         self.key_created.emit(key)
         self.accept()
 
     def _on_error(self, msg: str) -> None:
+        self._token_hint.setText(_ENROLL_HINT)
         self._error_label.setText(msg)
         self._error_label.show()
 

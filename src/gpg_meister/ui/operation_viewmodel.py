@@ -52,6 +52,18 @@ class OperationViewModel(QObject):
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._pool = QThreadPool.globalInstance()
+        self._busy = False
+        # Connected before any view, so views reacting to the same signal already
+        # see the new state in ``busy`` / ``can_submit()``.
+        self.loading_changed.connect(self._track_loading)
+
+    @property
+    def busy(self) -> bool:
+        """True while an operation runs; ``can_submit()`` is False meanwhile."""
+        return self._busy
+
+    def _track_loading(self, loading: bool) -> None:
+        self._busy = loading
 
     def _run(
         self,

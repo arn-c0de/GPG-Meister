@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThreadPool
+from PySide6.QtCore import QCoreApplication, Qt, QThreadPool
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
@@ -52,7 +52,7 @@ def _make_passphrase_pair(raw: str) -> tuple[SecureBytes, SecureBytes | None]:
 class _FilePage(QWizardPage):
     def __init__(self) -> None:
         super().__init__()
-        self.setTitle("Select vault file")
+        self.setTitle(QCoreApplication.translate("VaultImportWizard", "Select vault file"))
         self.setSubTitle("Choose the .gpgm vault file to import from.")
         self._valid_vault = False
         layout = QVBoxLayout(self)
@@ -144,6 +144,9 @@ class _PassphrasePage(QWizardPage):
         # unlock method after the wizard has moved on, at which point every
         # widget on this page reports itself hidden.
         self._card_available = False
+        # Set once the user chose to open a vault despite a checksum mismatch;
+        # the import re-opens the file and has to honour the same decision.
+        self._skip_checksum = False
 
         layout = QVBoxLayout(self)
 
@@ -181,6 +184,7 @@ class _PassphrasePage(QWizardPage):
         self._validated = False
         self._working = False
         self._preview = None
+        self._skip_checksum = False
         self._show_unlock_methods()
 
     def _show_unlock_methods(self) -> None:
@@ -221,6 +225,9 @@ class _PassphrasePage(QWizardPage):
 
     def preview(self) -> VaultPreview | None:
         return self._preview
+
+    def skips_checksum(self) -> bool:
+        return self._skip_checksum
 
     def passphrase(self) -> str:
         return self._pp_field.text()
@@ -314,6 +321,7 @@ class _PassphrasePage(QWizardPage):
                 QMessageBox.StandardButton.No,
             )
             if reply == QMessageBox.StandardButton.Yes:
+                self._skip_checksum = True
                 self._run_preview_skip_checksum()
                 return
             self._status_label.setText("Import cancelled.")
@@ -344,15 +352,24 @@ class _PassphrasePage(QWizardPage):
             QThreadPool.globalInstance().start(card_worker)
             return
 
-        pp_secure, _raw_fallback = _make_passphrase_pair(pp_text)
-        if _raw_fallback is not None:
-            _raw_fallback.close()
+        pp_secure, pp_raw_secure = _make_passphrase_pair(pp_text)
 
         def _do() -> VaultPreview:
-            with pp_secure as pp:
-                return self._vault_svc.preview(
-                    source_path=vault_path, master_passphrase=pp, skip_checksum=True
-                )
+            try:
+                with pp_secure as pp:
+                    return self._vault_svc.preview(
+                        source_path=vault_path, master_passphrase=pp, skip_checksum=True
+                    )
+            except DecryptionError:
+                if pp_raw_secure is not None:
+                    with pp_raw_secure as pp:
+                        return self._vault_svc.preview(
+                            source_path=vault_path, master_passphrase=pp, skip_checksum=True
+                        )
+                raise
+            finally:
+                if pp_raw_secure is not None:
+                    pp_raw_secure.close()
 
         w = Worker(_do)
         w.signals.result.connect(self._on_preview_result)
@@ -376,7 +393,7 @@ class _PassphrasePage(QWizardPage):
 class _SelectPage(QWizardPage):
     def __init__(self) -> None:
         super().__init__()
-        self.setTitle("Select keys to import")
+        self.setTitle(QCoreApplication.translate("VaultImportWizard", "Select keys to import"))
         self.setSubTitle("Choose which keys from the vault to import into your keyring.")
         self._keys: tuple[VaultKeyEntry, ...] = ()
 
@@ -440,7 +457,7 @@ class _SelectPage(QWizardPage):
 class _ResultPage(QWizardPage):
     def __init__(self, vault_svc: VaultService) -> None:
         super().__init__()
-        self.setTitle("Import complete")
+        self.setTitle(QCoreApplication.translate("VaultImportWizard", "Import complete"))
         self._vault_svc = vault_svc
         self._imported: list[str] = []
 
@@ -470,6 +487,7 @@ class _ResultPage(QWizardPage):
 
         pp_raw_text = pp_page.passphrase().strip()
         uses_card = pp_page.uses_smartcard()
+        skip_checksum = pp_page.skips_checksum()
         pp_norm_secure, pp_raw_secure = _make_passphrase_pair(pp_raw_text)
         pin_secure = secure_from_text(pp_raw_text) if uses_card else None
         # The passphrase is now held in SecureBytes; clear the input field
@@ -490,6 +508,7 @@ class _ResultPage(QWizardPage):
                     source_path=vault_path,
                     smartcard_pin=pin,
                     fingerprints=fps,
+                    skip_checksum=skip_checksum,
                 )
 
         def _do() -> list[str]:
@@ -499,6 +518,7 @@ class _ResultPage(QWizardPage):
                         source_path=vault_path,
                         master_passphrase=pp,
                         fingerprints=fps,
+                        skip_checksum=skip_checksum,
                     )
             except DecryptionError:
                 if pp_raw_secure is not None:
@@ -507,6 +527,7 @@ class _ResultPage(QWizardPage):
                             source_path=vault_path,
                             master_passphrase=pp,
                             fingerprints=fps,
+                            skip_checksum=skip_checksum,
                         )
                 raise
             finally:
@@ -552,7 +573,7 @@ class VaultImportWizard(QWizard):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Import from Vault")
+        self.setWindowTitle(QCoreApplication.translate("VaultImportWizard", "Import from Vault"))
         self.setWizardStyle(QWizard.WizardStyle.ModernStyle)
         self.setMinimumSize(640, 480)
 

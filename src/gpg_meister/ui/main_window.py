@@ -64,7 +64,7 @@ class MainWindow(QMainWindow):
             self.setWindowIcon(QIcon(str(_icon_path)))
         self._banners: list[WarningBanner] = []
         self._tab_pages: list[AppPage] = []
-        self._tab_labels: dict[AppPage, str] = dict(_TAB_DEFS)
+        self._tab_labels: dict[AppPage, str] = {page: self.tr(label) for page, label in _TAB_DEFS}
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -85,7 +85,7 @@ class MainWindow(QMainWindow):
         self._tabs.setMovable(False)
         self._root_layout.addWidget(self._tabs, stretch=1)
 
-        for page, label in _TAB_DEFS:
+        for page, label in self._tab_labels.items():
             self._add_tab(_PlaceholderTab(label), label, page)
         self._tabs.currentChanged.connect(self._emit_current_page_changed)
 

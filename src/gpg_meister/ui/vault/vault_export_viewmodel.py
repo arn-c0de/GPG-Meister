@@ -7,7 +7,9 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
 
+from gpg_meister.models.kdf_params import KDFProfile, params_for_profile
 from gpg_meister.models.key_info import KeyInfo
+from gpg_meister.models.vault import CipherAlgorithm
 from gpg_meister.security.secure_bytes import SecureBytes, secure_from_text
 from gpg_meister.services.key_service import KeyService
 from gpg_meister.services.key_unlock_service import KeyUnlockService
@@ -68,6 +70,13 @@ class VaultExportViewModel(OperationViewModel):
         # True once the user has explicitly accepted a token-only vault, which
         # has no passphrase to fall back on.
         self._token_only = False
+        self._cipher = CipherAlgorithm.CHACHA20_POLY1305
+        self._kdf_profile = KDFProfile.HIGH_MEMORY
+
+    def set_crypto(self, cipher: CipherAlgorithm, kdf_profile: KDFProfile) -> None:
+        """Apply the cipher and KDF profile chosen in Settings to new vaults."""
+        self._cipher = cipher
+        self._kdf_profile = kdf_profile
 
     # ------------------------------------------------------------------ loading
 
@@ -219,7 +228,7 @@ class VaultExportViewModel(OperationViewModel):
     # ----------------------------------------------------------------- submit
 
     def can_submit(self) -> bool:
-        if not self._selected_fps or self._target_path is None:
+        if self.busy or not self._selected_fps or self._target_path is None:
             return False
         if not self.token_only and (
             not self._master_passphrase or self._master_passphrase != self._confirm_passphrase
@@ -262,6 +271,12 @@ class VaultExportViewModel(OperationViewModel):
         for fp in fps:
             self._key_passphrases.pop(fp, None)
         self._unlocked_fps.difference_update(fps)
+        for fp in fps:
+            if not self.is_key_unlocked(fp):
+                self.key_unlock_state_changed.emit(fp, False)
+
+        cipher = self._cipher
+        kdf_profile = self._kdf_profile
 
         def _do() -> VaultDescriptor:
             with contextlib.ExitStack() as stack:
@@ -276,6 +291,8 @@ class VaultExportViewModel(OperationViewModel):
                     gpg_passphrases=gpg_pps,
                     fingerprints=fps,
                     description=desc,
+                    cipher=cipher,
+                    kdf_params=params_for_profile(kdf_profile),
                     unlock_key_fingerprints=unlock_fps,
                 )
 

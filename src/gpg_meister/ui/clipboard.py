@@ -30,6 +30,12 @@ def set_default_clear_seconds(seconds: int) -> None:
     global _default_clear_seconds
     _default_clear_seconds = max(0, seconds)
 
+
+def default_clear_seconds() -> int:
+    """The currently configured auto-clear delay; 0 means never."""
+    return _default_clear_seconds
+
+
 _SENSITIVE_MIME_FLAGS: tuple[tuple[str, bytes], ...] = (
     ("x-kde-passwordManagerHint", b"secret"),
     ("application/x-kde-passwordManagerHint", b"secret"),

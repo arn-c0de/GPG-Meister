@@ -56,7 +56,7 @@ class DecryptViewModel(OperationViewModel):
         self._ciphertext = text
 
     def can_submit(self) -> bool:
-        return bool(self._ciphertext.strip())
+        return not self.busy and bool(self._ciphertext.strip())
 
     def submit(self, get_passphrase: Callable[[], str]) -> None:
         if not self.can_submit():

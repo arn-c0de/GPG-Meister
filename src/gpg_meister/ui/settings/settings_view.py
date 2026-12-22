@@ -56,18 +56,18 @@ class SettingsView(QWidget):
         root.addStretch()
 
     def _build_language_box(self) -> QGroupBox:
-        box = QGroupBox("Language")
+        box = QGroupBox(self.tr("Language"))
         form = QFormLayout(box)
         self._locale_combo = QComboBox()
         for language in available_language_options():
-            self._locale_combo.addItem(language.label, language.code)
-        self._locale_combo.setAccessibleName("Language")
-        form.addRow("Language:", self._locale_combo)
+            self._locale_combo.addItem(self.tr(language.label), language.code)
+        self._locale_combo.setAccessibleName(self.tr("Language"))
+        form.addRow(self.tr("Language") + ":", self._locale_combo)
         form.addRow("", QLabel("Language change takes effect on next launch."))
         return box
 
     def _build_crypto_box(self) -> QGroupBox:
-        box = QGroupBox("Cryptography")
+        box = QGroupBox(self.tr("Cryptography"))
         form = QFormLayout(box)
 
         self._cipher_combo = QComboBox()
@@ -77,17 +77,17 @@ class SettingsView(QWidget):
         )
         self._cipher_combo.addItem("AES-256-GCM", CipherAlgorithm.AES_256_GCM.value)
         self._cipher_combo.setAccessibleName("Vault cipher algorithm")
-        form.addRow("Vault cipher:", self._cipher_combo)
+        form.addRow(self.tr("Vault cipher:"), self._cipher_combo)
 
         self._kdf_combo = QComboBox()
-        self._kdf_combo.addItem("High memory (safer, ~1 s)", KDFProfile.HIGH_MEMORY.value)
-        self._kdf_combo.addItem("Balanced (faster, ~0.2 s)", KDFProfile.BALANCED.value)
+        self._kdf_combo.addItem(self.tr("High memory (safer, ~1 s)"), KDFProfile.HIGH_MEMORY.value)
+        self._kdf_combo.addItem(self.tr("Balanced (faster, ~0.2 s)"), KDFProfile.BALANCED.value)
         self._kdf_combo.setAccessibleName("KDF profile")
-        form.addRow("KDF profile:", self._kdf_combo)
+        form.addRow(self.tr("KDF profile:"), self._kdf_combo)
         return box
 
     def _build_interface_box(self) -> QGroupBox:
-        box = QGroupBox("Interface")
+        box = QGroupBox(self.tr("Interface"))
         form = QFormLayout(box)
 
         self._clipboard_spin = QSpinBox()
@@ -95,7 +95,7 @@ class SettingsView(QWidget):
         self._clipboard_spin.setSuffix(" seconds")
         self._clipboard_spin.setSpecialValueText("Never clear")
         self._clipboard_spin.setAccessibleName("Clipboard auto-clear delay")
-        form.addRow("Clear clipboard after:", self._clipboard_spin)
+        form.addRow(self.tr("Clear clipboard after:"), self._clipboard_spin)
 
         self._appearance_combo = QComboBox()
         self._appearance_combo.addItem("Dark mode", AppearanceMode.SYSTEM.value)
@@ -107,15 +107,15 @@ class SettingsView(QWidget):
         self._backup_spin.setRange(1, 365)
         self._backup_spin.setSuffix(" days")
         self._backup_spin.setAccessibleName("Backup reminder interval")
-        form.addRow("Vault backup reminder every:", self._backup_spin)
+        form.addRow(self.tr("Vault backup reminder every:"), self._backup_spin)
 
-        self._high_contrast_check = QCheckBox("Enable high-contrast theme")
+        self._high_contrast_check = QCheckBox(self.tr("Enable high-contrast theme"))
         self._high_contrast_check.setAccessibleDescription(
             "Increases foreground/background contrast ratio"
         )
         form.addRow("", self._high_contrast_check)
 
-        self._reduce_motion_check = QCheckBox("Reduce animations")
+        self._reduce_motion_check = QCheckBox(self.tr("Reduce animations"))
         self._reduce_motion_check.setAccessibleDescription(
             "Disables or reduces animated transitions"
         )
@@ -123,9 +123,9 @@ class SettingsView(QWidget):
         return box
 
     def _build_audit_box(self) -> QGroupBox:
-        box = QGroupBox("Audit log")
+        box = QGroupBox(self.tr("Audit log"))
         form = QFormLayout(box)
-        self._hash_chain_check = QCheckBox("Enable hash-chain integrity (append-only proof)")
+        self._hash_chain_check = QCheckBox(self.tr("Enable hash-chain integrity (append-only proof)"))
         self._hash_chain_check.setAccessibleDescription(
             "Each audit record includes a hash of the previous record, "
             "making it detectable if records are deleted or reordered."
@@ -164,7 +164,7 @@ class SettingsView(QWidget):
 
     def _build_button_row(self) -> QHBoxLayout:
         row = QHBoxLayout()
-        self._btn_save = QPushButton("Save Settings")
+        self._btn_save = QPushButton(self.tr("Save Settings"))
         self._btn_save.setDefault(True)
         self._status_label = QLabel()
         self._status_label.setWordWrap(True)
@@ -173,7 +173,7 @@ class SettingsView(QWidget):
         return row
 
     def _connect_signals(self) -> None:
-        self._vm.config_saved.connect(lambda: self._set_status("Settings saved.", ok=True))
+        self._vm.config_saved.connect(lambda: self._set_status(self.tr("Settings saved."), ok=True))
         self._vm.save_failed.connect(lambda msg: self._set_status(f"Save failed: {msg}", ok=False))
         self._vm.factory_reset_failed.connect(
             lambda msg: self._set_status(f"Factory reset failed: {msg}", ok=False)

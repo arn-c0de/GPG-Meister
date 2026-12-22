@@ -38,7 +38,7 @@ class FingerprintLabel(QWidget):
         self._label.setAccessibleName("Key fingerprint")
         layout.addWidget(self._label, stretch=1)
 
-        self._copy_btn = QPushButton("Copy")
+        self._copy_btn = QPushButton(self.tr("Copy"))
         self._copy_btn.setFixedWidth(52)
         self._copy_btn.setAccessibleName("Copy fingerprint to clipboard")
         self._copy_btn.clicked.connect(self._copy)

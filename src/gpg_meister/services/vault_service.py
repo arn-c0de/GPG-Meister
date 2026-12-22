@@ -87,6 +87,7 @@ from gpg_meister.services.errors import (
 )
 from gpg_meister.services.gpg_service import GPGService
 from gpg_meister.services.key_service import remove_smuggled_key
+from gpg_meister.services.key_unlock_service import KeyUnlockService, run_with_passphrase
 from gpg_meister.services.validation import validate_fingerprint
 from gpg_meister.storage.atomic_write import atomic_write_bytes
 from gpg_meister.storage.audit_log import (
@@ -664,9 +665,11 @@ class VaultService:
         gpg: GPGService,
         audit: AuditLog,
         metadata: MetadataStore | None = None,
+        unlock: KeyUnlockService | None = None,
     ) -> None:
         self._gpg = gpg
         self._audit = audit
+        self._unlock = unlock
         self._metadata = metadata
 
     # ------------------------------------------------------------------- create
@@ -832,7 +835,12 @@ class VaultService:
         if key_pw is None:
             raise VaultServiceError(f"no passphrase provided for private key {fp[-16:]}")
         try:
-            private_key = self._gpg.export_private_key(fp, key_pw).encode("utf-8")
+            private_key = run_with_passphrase(
+                self._unlock,
+                lambda pw: self._gpg.export_private_key(fp, pw if pw is not None else key_pw),
+                key_pw,
+                fingerprint=fp,
+            ).encode("utf-8")
         except GPGPassphraseError as exc:
             if "67108875" not in str(exc):
                 raise

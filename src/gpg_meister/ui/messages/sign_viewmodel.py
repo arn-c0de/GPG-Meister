@@ -7,6 +7,7 @@ from collections.abc import Callable
 from PySide6.QtCore import QObject
 
 from gpg_meister.models.message import SignResult
+from gpg_meister.security.secure_bytes import SecureBytes
 from gpg_meister.services.key_service import KeyService
 from gpg_meister.services.message_service import MessageService
 from gpg_meister.ui.operation_viewmodel import OperationViewModel, read_passphrase
@@ -53,7 +54,11 @@ class SignViewModel(OperationViewModel):
         self._detached = detached
 
     def can_submit(self) -> bool:
-        return bool(self._data.strip()) and bool(self._fingerprint) and self._passphrase_non_empty
+        return self.can_submit_with_token() and self._passphrase_non_empty
+
+    def can_submit_with_token(self) -> bool:
+        """Like :meth:`can_submit`, for when a security key supplies the passphrase."""
+        return not self.busy and bool(self._data.strip()) and bool(self._fingerprint)
 
     def submit(self, get_passphrase: Callable[[], str]) -> None:
         if not self.can_submit():
@@ -61,6 +66,16 @@ class SignViewModel(OperationViewModel):
         pp_secure = read_passphrase(get_passphrase)
         if pp_secure is None:  # whitespace only; the view keeps submit disabled then
             return
+        self._start(pp_secure)
+
+    def submit_with_secret(self, secret: SecureBytes) -> None:
+        """Sign with a passphrase a security key produced; closes ``secret``."""
+        if not self.can_submit_with_token():
+            secret.close()
+            return
+        self._start(secret)
+
+    def _start(self, pp_secure: SecureBytes) -> None:
         self.loading_changed.emit(True)
         data_bytes = self._data.encode()
         fp = self._fingerprint

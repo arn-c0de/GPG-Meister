@@ -23,6 +23,8 @@ class VerifyView(QWidget):
     def __init__(self, viewmodel: VerifyViewModel, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._vm = viewmodel
+        # True once the inputs differ from what the last verification looked at.
+        self._stale = False
         self._build_ui()
         self._connect_signals()
 
@@ -31,7 +33,7 @@ class VerifyView(QWidget):
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(6)
 
-        layout.addWidget(QLabel("Signed message or clearsigned block:"))
+        layout.addWidget(QLabel(self.tr("Signed message or clearsigned block:")))
         self._data = QTextEdit()
         self._data.setPlaceholderText(
             "Paste the signed message or -----BEGIN PGP SIGNED MESSAGE----- block…"
@@ -49,7 +51,7 @@ class VerifyView(QWidget):
         layout.addWidget(sig_box)
 
         btn_row = QHBoxLayout()
-        self._btn_verify = QPushButton("Verify")
+        self._btn_verify = QPushButton(self.tr("Verify"))
         self._btn_verify.setEnabled(False)
         self._btn_clear = QPushButton("Clear")
         btn_row.addWidget(self._btn_verify)
@@ -74,15 +76,27 @@ class VerifyView(QWidget):
         self._vm.operation_failed.connect(self._on_error)
 
         self._data.textChanged.connect(self._on_data_changed)
-        self._signature.textChanged.connect(
-            lambda: self._vm.set_signature(self._signature.toPlainText())
-        )
-        self._btn_verify.clicked.connect(self._vm.submit)
+        self._signature.textChanged.connect(self._on_signature_changed)
+        self._btn_verify.clicked.connect(self._submit)
         self._btn_clear.clicked.connect(self._clear)
 
     def _on_data_changed(self) -> None:
         self._vm.set_data(self._data.toPlainText())
         self._btn_verify.setEnabled(self._vm.can_submit())
+        self._discard_result()
+
+    def _on_signature_changed(self) -> None:
+        self._vm.set_signature(self._signature.toPlainText())
+        self._discard_result()
+
+    def _discard_result(self) -> None:
+        """A verdict must never stand next to text it was not reached for."""
+        self._stale = True
+        self._result_label.hide()
+
+    def _submit(self) -> None:
+        self._stale = False
+        self._vm.submit()
 
     def _on_loading(self, loading: bool) -> None:
         self._progress.setVisible(loading)
@@ -90,6 +104,9 @@ class VerifyView(QWidget):
 
     def _on_success(self, result: object) -> None:
         if not isinstance(result, VerifyResult):
+            return
+        if self._stale:
+            self._on_error("The text was changed while it was being verified. Verify it again.")
             return
         self._error_label.hide()
         if result.signature_valid:
@@ -107,7 +124,8 @@ class VerifyView(QWidget):
             if untrusted:
                 trust_line += "  ⚠ Signer is not in your trust web — identity unverified"
             self._result_label.setText(
-                f"Signature VALID\nSigner: {signer}\nSigned at: {date_str}{trust_line}"
+                self.tr("Signature VALID")
+                + f"\nSigner: {signer}\nSigned at: {date_str}{trust_line}"
             )
             color = "#cc6600" if untrusted else "#006600"
             self._result_label.setStyleSheet(f"color: {color}; font-weight: bold;")
@@ -130,7 +148,9 @@ class VerifyView(QWidget):
                 ),
                 SignatureStatus.NONE: "No signature was found in the supplied data.",
             }
-            self._result_label.setText(messages.get(result.signature_status, "Signature INVALID."))
+            self._result_label.setText(
+                messages.get(result.signature_status, self.tr("Signature INVALID"))
+            )
             self._result_label.setStyleSheet("color: #cc0000; font-weight: bold;")
         self._result_label.show()
 

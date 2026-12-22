@@ -36,7 +36,7 @@ class VerifyViewModel(OperationViewModel):
         self._signature = text
 
     def can_submit(self) -> bool:
-        return bool(self._data.strip())
+        return not self.busy and bool(self._data.strip())
 
     def submit(self) -> None:
         if not self.can_submit():

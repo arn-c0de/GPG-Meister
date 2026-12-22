@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -29,8 +28,8 @@ from gpg_meister.ui.qt_helpers import error_label, read_only_cell
 
 _CONFLICT_LABELS: dict[ImportConflict, str] = {
     ImportConflict.NEW: "New — will be imported",
-    ImportConflict.ALREADY_PRESENT: "Already in keyring (public)",
-    ImportConflict.ALREADY_HAS_PRIVATE: "Already present with private key",
+    ImportConflict.ALREADY_PRESENT: "Already in keyring — will be updated",
+    ImportConflict.ALREADY_HAS_PRIVATE: "Already present with private key — will be updated",
 }
 
 
@@ -123,21 +122,17 @@ class PublicKeyImportDialog(QDialog):
         self._planned_digest = hashlib.sha256(armored.encode("utf-8")).hexdigest()
 
         self._plan_table.setRowCount(len(self._plan))
-        has_new = False
         for row, entry in enumerate(self._plan):
             self._plan_table.setItem(row, 0, read_only_cell(entry.fingerprint[-16:]))
             self._plan_table.setItem(row, 1, read_only_cell(", ".join(entry.user_ids)))
             status = _CONFLICT_LABELS.get(entry.conflict, entry.conflict.value)
-            cell = read_only_cell(status)
-            if entry.conflict == ImportConflict.NEW:
-                has_new = True
-            else:
-                cell.setForeground(Qt.GlobalColor.gray)
-            self._plan_table.setItem(row, 2, cell)
+            self._plan_table.setItem(row, 2, read_only_cell(status))
 
-        self._buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(has_new)
-        if not has_new:
-            self._show_error("All keys are already in the keyring.")
+        # Known keys are importable too: that is how a revocation, a new expiry
+        # date or an added user ID reaches the keyring. GnuPG only merges.
+        self._buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(bool(self._plan))
+        if not self._plan:
+            self._show_error("No public key was found in this data.")
 
     def _do_import(self) -> None:
         armored = self._planned_blob
@@ -155,7 +150,7 @@ class PublicKeyImportDialog(QDialog):
             self._show_error(f"Import failed: {exc}")
             return
         from PySide6.QtWidgets import QMessageBox
-        QMessageBox.information(self, "Import complete", f"Imported {count} key(s).")
+        QMessageBox.information(self, "Import complete", f"Imported or updated {count} key(s).")
         self.accept()
 
     def _invalidate_plan(self) -> None:

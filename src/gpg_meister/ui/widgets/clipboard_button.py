@@ -26,13 +26,15 @@ class ClipboardButton(QPushButton):
 
     def __init__(
         self,
-        label: str = "Copy",
+        label: str | None = None,
         *,
         sensitive: bool = False,
         clear_after_ms: int = 60_000,
         parent: QWidget | None = None,
     ) -> None:
-        super().__init__(label, parent)
+        super().__init__(parent)
+        self._label = label if label is not None else self.tr("Copy")
+        self.setText(self._label)
         self._sensitive = sensitive
         self._clear_after_ms = clear_after_ms
         self._copied_text: str | None = None
@@ -73,8 +75,8 @@ class ClipboardButton(QPushButton):
         if self._sensitive:
             self.sensitive_copy.emit()
 
-        self.setText("Copied!")
-        QTimer.singleShot(1500, lambda: self.setText("Copy"))
+        self.setText(self.tr("Copied!"))
+        QTimer.singleShot(1500, lambda: self.setText(self._label))
 
     def _on_timer(self) -> None:
         clipboard = QApplication.clipboard()

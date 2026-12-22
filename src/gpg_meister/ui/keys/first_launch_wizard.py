@@ -51,10 +51,11 @@ class _WelcomePage(QWizardPage):
 
 
 class _SelectPage(QWizardPage):
-    def __init__(self, gpg_binary: Path) -> None:
+    def __init__(self, gpg_binary: Path, trusted_sha256: str | None = None) -> None:
         super().__init__()
         self.setTitle("Select keys to import")
         self._binary = gpg_binary
+        self._trusted_sha256 = trusted_sha256
         self._keys: list[KeyInfo] = []
 
         layout = QVBoxLayout(self)
@@ -72,7 +73,8 @@ class _SelectPage(QWizardPage):
 
         self._note = QLabel(
             "Note: This wizard copies public keys only. "
-            "To import a private key, use the main Import dialog."
+            "Private keys stay in your system keyring; GPG Meister imports private keys "
+            "only from its own vault files."
         )
         self._note.setWordWrap(True)
         layout.addWidget(self._note)
@@ -83,7 +85,11 @@ class _SelectPage(QWizardPage):
             return
         try:
             svc = GPGService(
-                GPGServiceConfig(binary_path=self._binary, home_dir=_SYSTEM_GNUPG)
+                GPGServiceConfig(
+                    binary_path=self._binary,
+                    home_dir=_SYSTEM_GNUPG,
+                    trusted_sha256=self._trusted_sha256,
+                )
             )
             self._keys = svc.list_keys(secret=False)
         except Exception as exc:
@@ -96,7 +102,7 @@ class _SelectPage(QWizardPage):
             self._table.setItem(row, 0, read_only_cell(key.primary_user_id))
             self._table.setItem(row, 1, read_only_cell(key.algorithm.value))
             self._table.setItem(row, 2, read_only_cell(key.fingerprint[-16:]))
-            scope = "public only (private: import manually)" if key.has_private_key else "public"
+            scope = "public only (private key is not copied)" if key.has_private_key else "public"
             self._table.setItem(row, 3, read_only_cell(scope))
 
     def selected_keys(self) -> list[KeyInfo]:
@@ -130,7 +136,7 @@ class _ConfirmPage(QWizardPage):
         if has_private:
             lines.append(
                 "\nPrivate key material cannot be transferred by this wizard. "
-                "Use the main Import dialog to import private keys."
+                "It stays in your system keyring, which is left unchanged."
             )
         self._detail.setText("\n".join(lines))
 
@@ -153,7 +159,7 @@ class FirstLaunchWizard(QWizard):
 
         self._key_svc = target_key_service
         self._trusted_sha256 = trusted_sha256
-        self._select_page = _SelectPage(gpg_binary)
+        self._select_page = _SelectPage(gpg_binary, trusted_sha256)
         self._confirm_page = _ConfirmPage()
 
         self.addPage(_WelcomePage())
@@ -172,6 +178,7 @@ class FirstLaunchWizard(QWizard):
         if not keys:
             return
 
+        imported = 0
         try:
             system_svc = GPGService(
                 GPGServiceConfig(
@@ -183,10 +190,11 @@ class FirstLaunchWizard(QWizard):
             for key in keys:
                 armored = system_svc.export_public_key(key.fingerprint)
                 self._key_svc.import_armored(armored)
+                imported += 1
         except Exception as exc:
             from PySide6.QtWidgets import QMessageBox
             QMessageBox.critical(
                 self,
                 "Import Failed",
-                f"Key import failed: {exc}\n\nNo keys were imported.",
+                f"Key import failed: {exc}\n\n{imported} of {len(keys)} key(s) were imported.",
             )

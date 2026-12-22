@@ -436,9 +436,24 @@ def _raise_for_card_failure(
     raise error_type(f"{operation} failed: {reason}", diagnostics=combined_text)
 
 
+def _only_signature_unverifiable(records: Iterable[Sequence[str]]) -> bool:
+    """True when decryption succeeded and only the signature check could not run.
+
+    gpg exits non-zero for a message signed by a key we do not have, although the
+    plaintext is intact. A signature that is actually *bad*, or any integrity
+    failure of the encryption itself, still fails the whole operation.
+    """
+    tags = {record[0] for record in records if record}
+    return {"DECRYPTION_OKAY", "ERRSIG"} <= tags and not tags & {
+        "BADSIG",
+        "BADMDC",
+        "DECRYPTION_FAILED",
+    }
+
+
 def _require_decrypt_ok(proc: _GPGRun) -> None:
     """Raise the matching error for a failed decryption run."""
-    if proc.returncode == 0:
+    if proc.returncode == 0 or _only_signature_unverifiable(_parse_status(proc.status)):
         return
     status_text = _decode_output(proc.status)
     stderr_text = _decode_output(proc.stderr)

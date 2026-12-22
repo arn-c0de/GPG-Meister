@@ -8,6 +8,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject
 
 from gpg_meister.security.password_policy import assess, normalise_passphrase
+from gpg_meister.security.secure_bytes import SecureBytes
 from gpg_meister.services.folder_service import FolderDecryptResult, FolderService
 from gpg_meister.services.key_service import KeyService
 from gpg_meister.ui.operation_viewmodel import OperationViewModel, read_passphrase
@@ -76,7 +77,15 @@ class FolderViewModel(OperationViewModel):
         get_passphrase: Callable[[], str],
     ) -> None:
         """Decrypt ``source`` into ``destination``; the passphrase is optional."""
-        passphrase = read_passphrase(get_passphrase)
+        self._start_decrypt(source, destination, read_passphrase(get_passphrase))
+
+    def decrypt_with_secret(self, source: Path, destination: Path, secret: SecureBytes) -> None:
+        """Decrypt with a passphrase a security key produced; closes ``secret``."""
+        self._start_decrypt(source, destination, secret)
+
+    def _start_decrypt(
+        self, source: Path, destination: Path, passphrase: SecureBytes | None
+    ) -> None:
         self.loading_changed.emit(True)
 
         def _do() -> FolderDecryptResult:

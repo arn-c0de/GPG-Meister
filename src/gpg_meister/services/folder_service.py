@@ -24,6 +24,7 @@ from pathlib import Path, PurePosixPath
 
 from gpg_meister.security.secure_bytes import SecureBytes
 from gpg_meister.services.gpg_service import GPGService
+from gpg_meister.services.key_unlock_service import KeyUnlockService, run_with_passphrase
 from gpg_meister.services.message_service import enforce_recipient_policy
 from gpg_meister.services.validation import validate_fingerprint
 from gpg_meister.storage.audit_log import OUTCOME_FAILED, OUTCOME_OK, AuditLog
@@ -38,9 +39,16 @@ class FolderDecryptResult:
 
 
 class FolderService:
-    def __init__(self, *, gpg: GPGService, audit: AuditLog) -> None:
+    def __init__(
+        self,
+        *,
+        gpg: GPGService,
+        audit: AuditLog,
+        unlock: KeyUnlockService | None = None,
+    ) -> None:
         self._gpg = gpg
         self._audit = audit
+        self._unlock = unlock
 
     def encrypt_folder(
         self,
@@ -99,7 +107,11 @@ class FolderService:
 
         try:
             with _temp_file(destination) as archive:
-                decrypted_with = self._gpg.decrypt_file(source, archive, passphrase=passphrase)
+                decrypted_with = run_with_passphrase(
+                    self._unlock,
+                    lambda pw: self._gpg.decrypt_file(source, archive, passphrase=pw),
+                    passphrase,
+                )
                 folder = _unpack(archive, destination)
         except Exception as exc:
             self._audit.emit(

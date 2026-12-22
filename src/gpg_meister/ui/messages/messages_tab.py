@@ -30,13 +30,18 @@ class MessagesTabView(QTabWidget):
         verify_vm: VerifyViewModel,
         key_svc: KeyService,
         folder_vm: FolderViewModel | None = None,
-        clipboard_clear_seconds: int = 60,
+        clipboard_clear_seconds: int | None = None,
         unlock: KeyUnlockService | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.setDocumentMode(True)
-        self.addTab(EncryptView(encrypt_vm, clipboard_clear_seconds=clipboard_clear_seconds), "Encrypt")
+        self.addTab(
+            EncryptView(
+                encrypt_vm, clipboard_clear_seconds=clipboard_clear_seconds, unlock=unlock
+            ),
+            "Encrypt",
+        )
         self.addTab(
             DecryptView(
                 decrypt_vm,
@@ -46,11 +51,11 @@ class MessagesTabView(QTabWidget):
             ),
             "Decrypt",
         )
-        self.addTab(SignView(sign_vm), "Sign")
+        self.addTab(SignView(sign_vm, unlock=unlock), "Sign")
         self.addTab(VerifyView(verify_vm), "Verify")
         self._folder_vm = folder_vm
         if folder_vm is not None:
-            self.addTab(FolderView(folder_vm), "Folders")
+            self.addTab(FolderView(folder_vm, unlock=unlock), "Folders")
         self._share_key_view = ShareKeyView(key_svc)
         self.addTab(self._share_key_view, "Share Key")
 

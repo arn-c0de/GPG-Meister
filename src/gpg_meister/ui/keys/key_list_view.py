@@ -92,14 +92,14 @@ class KeyListView(QWidget):
         layout.setSpacing(6)
 
         toolbar = QHBoxLayout()
-        self._btn_create = QPushButton("New Key…")
-        self._btn_import = QPushButton("Import Public Key…")
-        self._btn_delete = QPushButton("Delete…")
+        self._btn_create = QPushButton(self.tr("New Key…"))
+        self._btn_import = QPushButton(self.tr("Import Public Key…"))
+        self._btn_delete = QPushButton(self.tr("Delete…"))
         self._btn_delete.setEnabled(False)
         self._btn_smartcard = QPushButton("Smartcard…")
         self._btn_smartcard.setToolTip("Inspect and link an inserted YubiKey or OpenPGP card")
         self._btn_smartcard.setVisible(self._vm.smartcard_service is not None)
-        self._btn_refresh = QPushButton("Refresh")
+        self._btn_refresh = QPushButton(self.tr("Refresh"))
         toolbar.addWidget(self._btn_create)
         toolbar.addWidget(self._btn_import)
         toolbar.addWidget(self._btn_delete)
@@ -114,7 +114,16 @@ class KeyListView(QWidget):
 
         self._table = _KeyTableWidget(0, _TOTAL_COLS)
         self._table.setHorizontalHeaderLabels(
-            ["", "User ID", "Algorithm", "Fingerprint", "Created", "Expires", "Storage", "Trust"]
+            [
+                "",
+                self.tr("User ID"),
+                self.tr("Algorithm"),
+                self.tr("Fingerprint"),
+                self.tr("Created"),
+                self.tr("Expires"),
+                "Storage",
+                self.tr("Trust"),
+            ]
         )
         self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -154,6 +163,8 @@ class KeyListView(QWidget):
         self._table.customContextMenuRequested.connect(self._show_context_menu)
 
     def _on_keys_changed(self, keys: list[KeyInfo]) -> None:
+        selected = self._selected_key()
+        self._error_label.hide()
         self._keys = keys
         self._table.setRowCount(len(keys))
         for row, key in enumerate(keys):
@@ -183,6 +194,17 @@ class KeyListView(QWidget):
                     item = self._table.item(row, col)
                     if item:
                         item.setForeground(Qt.GlobalColor.gray)
+        self._reselect(selected.fingerprint if selected else None)
+
+    def _reselect(self, fingerprint: str | None) -> None:
+        """Keep the selection on the same key, not on the same row number."""
+        rows = [row for row, key in enumerate(self._keys) if key.fingerprint == fingerprint]
+        if rows:
+            self._table.selectRow(rows[0])
+        else:
+            self._table.clearSelection()
+            self._table.setCurrentCell(-1, -1)
+        self._on_selection_changed()
 
     def _on_loading(self, loading: bool) -> None:
         self._progress.setVisible(loading)

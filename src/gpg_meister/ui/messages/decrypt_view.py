@@ -5,7 +5,6 @@ from __future__ import annotations
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QHideEvent, QShowEvent
 from PySide6.QtWidgets import (
-    QDialog,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -16,15 +15,15 @@ from PySide6.QtWidgets import (
 )
 
 from gpg_meister.models.key_info import KeyInfo
-from gpg_meister.models.message import DecryptResult
+from gpg_meister.models.message import DecryptResult, SignatureStatus
 from gpg_meister.services.key_service import KeyService
 from gpg_meister.services.key_unlock_service import KeyUnlockService
 from gpg_meister.services.smartcard_service import CardSyncResult
-from gpg_meister.ui.clipboard import copy_text
+from gpg_meister.ui.clipboard import copy_text, default_clear_seconds
 from gpg_meister.ui.messages.decrypt_viewmodel import DecryptViewModel
 from gpg_meister.ui.qt_helpers import busy_bar, error_label
 from gpg_meister.ui.widgets.passphrase_field import PassphraseField
-from gpg_meister.ui.widgets.token_unlock_dialog import TokenUnlockDialog, token_backed_keys
+from gpg_meister.ui.widgets.token_unlock_dialog import request_token_secret, token_backed_keys
 
 
 class DecryptView(QWidget):
@@ -34,7 +33,7 @@ class DecryptView(QWidget):
         self,
         viewmodel: DecryptViewModel,
         *,
-        clipboard_clear_seconds: int = 60,
+        clipboard_clear_seconds: int | None = None,
         unlock: KeyUnlockService | None = None,
         key_service: KeyService | None = None,
         parent: QWidget | None = None,
@@ -61,7 +60,7 @@ class DecryptView(QWidget):
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(6)
 
-        layout.addWidget(QLabel("Encrypted message (PGP armored):"))
+        layout.addWidget(QLabel(self.tr("Encrypted message (PGP armored):")))
         self._ciphertext = QTextEdit()
         self._ciphertext.setPlaceholderText("Paste the -----BEGIN PGP MESSAGE----- block here…")
         self._ciphertext.setAcceptRichText(False)
@@ -83,14 +82,14 @@ class DecryptView(QWidget):
         self._card_hint.hide()
         layout.addWidget(self._card_hint)
 
-        self._passphrase_label = QLabel("Passphrase:")
+        self._passphrase_label = QLabel(self.tr("Passphrase:"))
         layout.addWidget(self._passphrase_label)
         self._passphrase = PassphraseField(show_strength=False)
         self._passphrase.setPlaceholderText("Optional: passphrase for the private key…")
         layout.addWidget(self._passphrase)
 
         btn_row = QHBoxLayout()
-        self._btn_decrypt = QPushButton("Decrypt")
+        self._btn_decrypt = QPushButton(self.tr("Decrypt"))
         self._btn_decrypt.setEnabled(False)
         self._btn_token = QPushButton("Decrypt with security key…")
         self._btn_token.setEnabled(False)
@@ -108,7 +107,7 @@ class DecryptView(QWidget):
         self._error_label = error_label()
         layout.addWidget(self._error_label)
 
-        output_box = QGroupBox("Decrypted plaintext")
+        output_box = QGroupBox(self.tr("Decrypted plaintext"))
         output_layout = QVBoxLayout(output_box)
         self._output = QTextEdit()
         self._output.setReadOnly(True)
@@ -169,11 +168,8 @@ class DecryptView(QWidget):
         if not keys:
             self._refresh_token_button()
             return
-        dialog = TokenUnlockDialog(self._unlock, keys, parent=self)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        secret = dialog.take_secret()
-        if secret is None:  # pragma: no cover - accepted implies a secret
+        secret = request_token_secret(self._unlock, keys, self)
+        if secret is None:
             return
         self._error_label.hide()
         # Ownership moves to the viewmodel, which closes it once the attempt
@@ -190,13 +186,18 @@ class DecryptView(QWidget):
             text = repr(result.plaintext)
         self._output.setPlainText(text)
         self._btn_copy_output.setEnabled(True)
-        if self._clipboard_clear_seconds > 0:
-            self._output_clear_timer.start(self._clipboard_clear_seconds * 1000)
+        clear_after = (
+            default_clear_seconds()
+            if self._clipboard_clear_seconds is None
+            else self._clipboard_clear_seconds
+        )
+        if clear_after > 0:
+            self._output_clear_timer.start(clear_after * 1000)
 
         metadata_lines = []
         if result.decrypted_with_fingerprint:
             metadata_lines.append(f"Decrypted with: {result.decrypted_with_fingerprint}")
-        if result.signer_fingerprint:
+        if result.signer_fingerprint or result.signature_status.is_present:
             from gpg_meister.models.key_info import TrustLevel
 
             status_label = result.signature_status.summary
@@ -207,6 +208,11 @@ class DecryptView(QWidget):
                 status_label = "valid (signer UNTRUSTED)"
             signer = result.signer_fingerprint or "unknown key"
             metadata_lines.append(f"Signed by: {signer}  (signature {status_label}{trust_str})")
+            if result.signature_status is SignatureStatus.ERROR:
+                metadata_lines.append(
+                    "The signer's public key may be missing. Import it and decrypt again "
+                    "to check who sent this."
+                )
             if not result.signature_valid:
                 color = "#cc0000"
             elif untrusted:
@@ -234,7 +240,7 @@ class DecryptView(QWidget):
         """Relabel the credential field when a token key can decrypt this message."""
         if not isinstance(result, CardSyncResult) or not result.keys:
             self._card_hint.hide()
-            self._passphrase_label.setText("Passphrase:")
+            self._passphrase_label.setText(self.tr("Passphrase:"))
             self._passphrase.setPlaceholderText("Optional: passphrase for the private key…")
             return
 

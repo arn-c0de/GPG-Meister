@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sys
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
@@ -156,14 +157,21 @@ def main() -> None:
 
     check_result = _run_environment_checks(paths, gpg, audit)
     services = _build_services(paths, gpg, audit)
-    window = _build_main_window(app, config, paths, services, check_result)
+    window, key_vm = _build_main_window(app, config, paths, services, check_result)
 
     # Show first-launch wizard if the app keyring is empty.
     if not services.gpg.list_keys():
         from gpg_meister.ui.keys.first_launch_wizard import FirstLaunchWizard
 
-        wizard = FirstLaunchWizard(gpg.path, services.keys, parent=window)
+        wizard = FirstLaunchWizard(
+            gpg.path,
+            services.keys,
+            parent=window,
+            trusted_sha256=None if gpg.is_whitelisted else gpg.sha256,
+        )
         wizard.exec()
+        # The views loaded their key lists before the wizard could add any.
+        key_vm.refresh()
 
     window.show()
 
@@ -171,7 +179,10 @@ def main() -> None:
     from PySide6.QtCore import QTimer
 
     QTimer.singleShot(
-        0, lambda: _check_backup_staleness(services.gpg, services.metadata, window)
+        0,
+        lambda: _check_backup_staleness(
+            services.gpg, services.metadata, window, config.backup_reminder_days
+        ),
     )
 
     exit_code = app.exec()
@@ -330,9 +341,9 @@ def _build_services(paths: AppPaths, gpg: DetectedGPG, audit: AuditLog) -> _Serv
     return _Services(
         gpg=gpg_svc,
         keys=KeyService(gpg=gpg_svc, audit=audit, metadata=metadata, unlock=unlock),
-        messages=MessageService(gpg=gpg_svc, audit=audit),
-        folders=FolderService(gpg=gpg_svc, audit=audit),
-        vault=VaultService(gpg=gpg_svc, audit=audit, metadata=metadata),
+        messages=MessageService(gpg=gpg_svc, audit=audit, unlock=unlock),
+        folders=FolderService(gpg=gpg_svc, audit=audit, unlock=unlock),
+        vault=VaultService(gpg=gpg_svc, audit=audit, metadata=metadata, unlock=unlock),
         smartcard=SmartcardService(gpg=gpg_svc, audit=audit),
         unlock=unlock,
         metadata=metadata,
@@ -345,8 +356,12 @@ def _build_main_window(
     paths: AppPaths,
     services: _Services,
     check_result: CheckResult,
-) -> MainWindow:
-    """Create the main window and wire all tabs and cross-tab signals."""
+) -> tuple[MainWindow, KeyListViewModel]:
+    """Create the main window and wire all tabs and cross-tab signals.
+
+    The key-list viewmodel is returned too: refreshing it is how anything that
+    changes the keyring outside the Keys tab updates every view.
+    """
     from gpg_meister.models.config import AppPage
     from gpg_meister.ui.help.help_view import HelpView
     from gpg_meister.ui.keys.key_list_view import KeyListView
@@ -383,14 +398,16 @@ def _build_main_window(
         VerifyViewModel(services.messages),
         services.keys,
         folder_vm=FolderViewModel(services.folders, services.keys),
-        clipboard_clear_seconds=config.clipboard_clear_seconds,
         unlock=services.unlock,
     )
     window.install_tab(AppPage.MESSAGES, messages_view)
 
     export_vm = VaultExportViewModel(services.vault, services.keys, unlock=services.unlock)
+    export_vm.set_crypto(config.cipher, config.kdf_profile)
     _wire_key_inventory_updates(key_vm, encrypt_vm, sign_vm, export_vm, messages_view)
-    window.install_tab(AppPage.VAULT, VaultTabView(export_vm, services.vault))
+    vault_view = VaultTabView(export_vm, services.vault)
+    vault_view.keys_imported.connect(key_vm.refresh)
+    window.install_tab(AppPage.VAULT, vault_view)
 
     settings_vm = SettingsViewModel(config, paths)
 
@@ -401,6 +418,7 @@ def _build_main_window(
         _apply_appearance(app, cfg)
         key_vm.set_require_delete_text_confirmation(cfg.require_delete_text_confirmation)
         set_default_clear_seconds(cfg.clipboard_clear_seconds)
+        export_vm.set_crypto(cfg.cipher, cfg.kdf_profile)
 
     settings_vm.config_saved.connect(_on_settings_saved)
     window.install_tab(AppPage.SETTINGS, SettingsView(settings_vm))
@@ -420,12 +438,13 @@ def _build_main_window(
         from gpg_meister.models.key_info import KeyInfo
 
         if isinstance(key, KeyInfo):
-            uid = key.primary_user_id
-            window.show_backup_reminder(uid)
-            services.metadata.upsert_key(key.fingerprint, label=uid)
+            window.show_backup_reminder(key.primary_user_id)
+            # Only make sure a row with a creation time exists: the label is the
+            # user's own and was stored when the key was created.
+            services.metadata.upsert_key(key.fingerprint)
 
     key_vm.key_created.connect(_on_key_created)
-    return window
+    return window, key_vm
 
 
 def _wire_key_inventory_updates(
@@ -451,12 +470,21 @@ def _wire_key_inventory_updates(
     key_vm.keys_changed.connect(_refresh_dependents)
 
 
+def _is_backup_overdue(latest_vault_ts: str, reminder_days: int, now: datetime) -> bool:
+    """Whether the newest vault is older than the reminder interval in Settings."""
+    created = datetime.fromisoformat(latest_vault_ts)
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=UTC)
+    return now - created > timedelta(days=reminder_days)
+
+
 def _check_backup_staleness(
     gpg_svc: GPGService,
     metadata: MetadataStore,
     window: MainWindow,
+    reminder_days: int,
 ) -> None:
-    """Emit a status-bar warning if private keys exist that are not in any vault (§14.3)."""
+    """Status-bar warning when private keys lack a recent vault backup (§14.3)."""
     from PySide6.QtCore import QThreadPool
 
     from gpg_meister.ui.worker import Worker
@@ -488,6 +516,12 @@ def _check_backup_staleness(
                 "Go to the Vault tab to update your backup.",
                 timeout_ms=10_000,
             )
+        elif _is_backup_overdue(vault_ts, reminder_days, datetime.now(UTC)):
+            window.show_status(
+                f"Your last vault backup is more than {reminder_days} day(s) old. "
+                "Go to the Vault tab to create a new one.",
+                timeout_ms=10_000,
+            )
 
     w = Worker(_do)
     w.signals.result.connect(_on_result)
@@ -496,7 +530,9 @@ def _check_backup_staleness(
 
 def _apply_appearance(app: QApplication, config: AppConfig) -> None:
     from gpg_meister.models.config import AppearanceMode
+    from gpg_meister.ui.qt_helpers import set_reduce_motion
 
+    set_reduce_motion(config.reduce_motion)
     _remember_default_appearance(app)
     if config.appearance == AppearanceMode.LIGHT:
         app.setPalette(_light_palette(config.high_contrast))

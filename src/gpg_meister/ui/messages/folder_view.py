@@ -21,9 +21,11 @@ from PySide6.QtWidgets import (
 
 from gpg_meister.models.key_info import KeyInfo
 from gpg_meister.services.folder_service import ENCRYPTED_FOLDER_SUFFIX, FolderDecryptResult
+from gpg_meister.services.key_unlock_service import KeyUnlockService
 from gpg_meister.ui.messages.folder_viewmodel import FolderViewModel
 from gpg_meister.ui.qt_helpers import busy_bar, error_label
 from gpg_meister.ui.widgets.passphrase_field import PassphraseField
+from gpg_meister.ui.widgets.token_unlock_dialog import request_token_secret, token_backed_keys
 
 _FILE_FILTER = f"Encrypted folder (*{ENCRYPTED_FOLDER_SUFFIX} *.gpg);;All files (*)"
 
@@ -39,8 +41,16 @@ def _path_row(placeholder: str) -> tuple[QHBoxLayout, QLineEdit, QPushButton]:
 
 
 class FolderView(QWidget):
-    def __init__(self, viewmodel: FolderViewModel, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        viewmodel: FolderViewModel,
+        parent: QWidget | None = None,
+        *,
+        unlock: KeyUnlockService | None = None,
+    ) -> None:
         super().__init__(parent)
+        self._unlock = unlock
+        self._token_keys: list[KeyInfo] = []
         self._vm = viewmodel
         self._build_ui()
         self._connect_signals()
@@ -120,6 +130,9 @@ class FolderView(QWidget):
 
         self._btn_decrypt = QPushButton("Decrypt to…")
         layout.addWidget(self._btn_decrypt)
+        self._btn_token = QPushButton("Decrypt with security key to…")
+        self._btn_token.hide()
+        layout.addWidget(self._btn_token)
         return box
 
     def _connect_signals(self) -> None:
@@ -133,6 +146,11 @@ class FolderView(QWidget):
         self._mode_key.toggled.connect(self._on_mode_changed)
         self._btn_encrypt.clicked.connect(self._submit_encrypt)
         self._btn_decrypt.clicked.connect(self._submit_decrypt)
+        self._btn_token.clicked.connect(self._submit_decrypt_with_token)
+        # A confirmation belongs to the key it was given for.
+        self._recip_combo.currentIndexChanged.connect(
+            lambda _index: self._verify_check.setChecked(False)
+        )
 
     # ------------------------------------------------------------------ dialogs
 
@@ -159,6 +177,8 @@ class FolderView(QWidget):
     # ------------------------------------------------------------------- events
 
     def _on_keys_loaded(self, keys: list[KeyInfo]) -> None:
+        self._token_keys = token_backed_keys(self._unlock, keys) if self._unlock else []
+        self._btn_token.setVisible(bool(self._token_keys))
         self._recip_combo.clear()
         for key in keys:
             if not (key.is_revoked or key.is_expired):
@@ -175,6 +195,7 @@ class FolderView(QWidget):
         self._progress.setVisible(loading)
         self._btn_encrypt.setEnabled(not loading)
         self._btn_decrypt.setEnabled(not loading)
+        self._btn_token.setEnabled(not loading)
 
     def _on_success(self, result: object) -> None:
         self._error_label.hide()
@@ -223,14 +244,29 @@ class FolderView(QWidget):
         self._enc_passphrase.clear()
         self._enc_confirm.clear()
 
-    def _submit_decrypt(self) -> None:
+    def _decrypt_paths(self) -> tuple[Path, Path] | None:
+        """The chosen source file and destination, or None if either is missing."""
         text = self._dec_file.text().strip()
         if not text:
             self._on_error("Choose an encrypted folder file.")
-            return
+            return None
         source = Path(text)
         destination = self._ask_destination(source)
-        if not destination:
+        return (source, Path(destination)) if destination else None
+
+    def _submit_decrypt(self) -> None:
+        paths = self._decrypt_paths()
+        if paths is None:
             return
-        self._vm.decrypt(source, Path(destination), get_passphrase=self._dec_passphrase.text)
+        self._vm.decrypt(*paths, get_passphrase=self._dec_passphrase.text)
         self._dec_passphrase.clear()
+
+    def _submit_decrypt_with_token(self) -> None:
+        if self._unlock is None or not self._token_keys:
+            return
+        paths = self._decrypt_paths()
+        if paths is None:
+            return
+        secret = request_token_secret(self._unlock, self._token_keys, self)
+        if secret is not None:
+            self._vm.decrypt_with_secret(*paths, secret)

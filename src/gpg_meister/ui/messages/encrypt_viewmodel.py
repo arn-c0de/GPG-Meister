@@ -7,6 +7,7 @@ from collections.abc import Callable
 from PySide6.QtCore import QObject
 
 from gpg_meister.models.message import EncryptResult
+from gpg_meister.security.secure_bytes import SecureBytes
 from gpg_meister.services.key_service import KeyService
 from gpg_meister.services.message_service import MessageService
 from gpg_meister.ui.operation_viewmodel import OperationViewModel, read_passphrase
@@ -55,7 +56,8 @@ class EncryptViewModel(OperationViewModel):
 
     def can_submit(self) -> bool:
         return (
-            bool(self._plaintext.strip())
+            not self.busy
+            and bool(self._plaintext.strip())
             and bool(self._recipient_fps)
             and self._trust_confirmed
         )
@@ -63,12 +65,24 @@ class EncryptViewModel(OperationViewModel):
     def submit(self, get_passphrase: Callable[[], str] | None = None) -> None:
         if not self.can_submit():
             return
+        # Read the signing passphrase once, here on the UI thread (L7).
+        self._start(read_passphrase(get_passphrase))
+
+    def submit_with_secret(self, secret: SecureBytes) -> None:
+        """Encrypt and sign with a passphrase a security key produced.
+
+        Takes ownership of ``secret`` and closes it whatever happens.
+        """
+        if not self.can_submit():
+            secret.close()
+            return
+        self._start(secret)
+
+    def _start(self, pp_secure: SecureBytes | None) -> None:
         self.loading_changed.emit(True)
         plaintext_bytes = self._plaintext.encode()
         fps = list(self._recipient_fps)
         sign_with = self._sign_with
-        # Read the signing passphrase once, here on the UI thread (L7).
-        pp_secure = read_passphrase(get_passphrase)
         trust = self._trust_confirmed
         self._trust_confirmed = False
 
