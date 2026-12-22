@@ -17,7 +17,7 @@ from gpg_meister.models.key_info import KeyAlgorithm
 from gpg_meister.models.key_unlock import FidoCredential
 from gpg_meister.security.key_unlock import TOKEN_SECRET_LEN
 from gpg_meister.security.secure_bytes import SecureBytes
-from gpg_meister.services.errors import GPGProcessError, GPGValidationError
+from gpg_meister.services.errors import GPGPassphraseError, GPGValidationError
 from gpg_meister.services.fido_service import FidoPinError, FidoTouchError
 from gpg_meister.services.key_unlock_service import (
     KeyUnlockError,
@@ -81,9 +81,9 @@ class _FakeFido:
 
 
 class _FakeGPG:
-    def __init__(self, *, fingerprint: str = FPR, sign_fails: bool = False) -> None:
+    def __init__(self, *, fingerprint: str = FPR, wrong_passphrase: bool = False) -> None:
         self.fingerprint = fingerprint
-        self.sign_fails = sign_fails
+        self.wrong_passphrase = wrong_passphrase
         self.generated_passphrase: bytes | None = None
         self.deleted: list[str] = []
 
@@ -91,10 +91,9 @@ class _FakeGPG:
         self.generated_passphrase = passphrase.to_bytes()
         return self.fingerprint
 
-    def sign(self, data: bytes, *, fingerprint: str, passphrase: SecureBytes) -> str:
-        if self.sign_fails:
-            raise GPGProcessError("bad passphrase")
-        return "-----BEGIN PGP SIGNATURE-----"
+    def check_passphrase(self, fingerprint: str, passphrase: SecureBytes) -> None:
+        if self.wrong_passphrase:
+            raise GPGPassphraseError("bad passphrase")
 
     def delete_key(
         self, fingerprint: str, *, including_secret: bool = False, passphrase: object = None
@@ -330,7 +329,7 @@ def test_a_passphrase_that_does_not_open_the_key_is_not_enrolled(
     store: MetadataStore,
 ) -> None:
     """Otherwise the slot would faithfully return something GnuPG rejects."""
-    gpg, fido = _FakeGPG(sign_fails=True), _FakeFido()
+    gpg, fido = _FakeGPG(wrong_passphrase=True), _FakeFido()
 
     with (
         _pin() as pin,

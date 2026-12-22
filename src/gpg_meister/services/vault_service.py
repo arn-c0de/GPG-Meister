@@ -15,9 +15,11 @@ Nothing in this module ever writes plaintext key material to disk.
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import hmac
 import io
+import os
 import struct
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
@@ -80,6 +82,7 @@ from gpg_meister.security.vault_keyslots import (
 )
 from gpg_meister.services.errors import (
     GPGCardError,
+    GPGCardPinError,
     GPGKeyNotFoundError,
     GPGPassphraseError,
     GPGProcessError,
@@ -637,7 +640,14 @@ def _write_vault_files(target_path: Path, frame: bytes) -> str:
 
 
 def _read_vault_bytes(src: Path) -> bytes:
-    with FileLock(src, exclusive=False, timeout=5.0), src.open("rb") as fh:
+    # Read-only media cannot hold a lock file. Reading without one is safe: vaults
+    # are replaced atomically, so the open file is always a complete one.
+    lock = (
+        FileLock(src, exclusive=False, timeout=5.0)
+        if os.access(src.parent, os.W_OK)
+        else contextlib.nullcontext()
+    )
+    with lock, src.open("rb") as fh:
         data = fh.read(MAX_VAULT_FRAME_SIZE + 1)
     if len(data) > MAX_VAULT_FRAME_SIZE:
         raise VaultServiceError("vault file is too large")
@@ -728,7 +738,10 @@ class VaultService:
         target_path = Path(target_path)
         reject_symlink(target_path)
         target_path = target_path.resolve()
-        ensure_dir(target_path.parent)
+        # Only a folder created here is made private. An existing one is the
+        # user's own (a share, a USB stick), and its permissions are not ours.
+        if not target_path.parent.exists():
+            ensure_dir(target_path.parent)
 
         lock = _acquire_write_lock(target_path)
         try:
@@ -819,8 +832,8 @@ class VaultService:
         """Export the private key armor, or None for public-only keys.
 
         Smartcard stubs cannot have their private parts exported and are
-        skipped up front; GPG error 67108875 at export time means the same and
-        downgrades the key to public-only.
+        skipped up front. Any failure after that aborts the vault: a backup that
+        silently lacks a private key is worse than none.
         """
         if not key.has_private_key or key.is_stub:
             self._audit.emit(
@@ -834,24 +847,12 @@ class VaultService:
         key_pw = gpg_passphrases.get(fp)
         if key_pw is None:
             raise VaultServiceError(f"no passphrase provided for private key {fp[-16:]}")
-        try:
-            private_key = run_with_passphrase(
-                self._unlock,
-                lambda pw: self._gpg.export_private_key(fp, pw if pw is not None else key_pw),
-                key_pw,
-                fingerprint=fp,
-            ).encode("utf-8")
-        except GPGPassphraseError as exc:
-            if "67108875" not in str(exc):
-                raise
-            self._audit.emit(
-                "key_exported_public",
-                outcome=OUTCOME_OK,
-                fingerprint=fp,
-                is_stub="True",
-                reason="smartcard_export_unsupported",
-            )
-            return None
+        private_key = run_with_passphrase(
+            self._unlock,
+            lambda pw: self._gpg.export_private_key(fp, pw if pw is not None else key_pw),
+            key_pw,
+            fingerprint=fp,
+        ).encode("utf-8")
         self._audit.emit("key_exported_private", outcome=OUTCOME_OK, fingerprint=fp)
         return private_key
 
@@ -937,11 +938,15 @@ class VaultService:
                 else {entry.fingerprint for entry in opened.manifest.keys}
             )
 
+            # Keys that belong in the keyring: those already there, plus each one
+            # imported below. Only what is outside this set counts as smuggled.
+            legitimate = {key.fingerprint for key in self._gpg.list_keys()}
             imported: list[str] = []
             for entry in opened.manifest.keys:
                 if entry.fingerprint not in wanted:
                     continue
-                if self._import_entry(opened, entry):
+                legitimate.add(entry.fingerprint)
+                if self._import_entry(opened, entry, legitimate):
                     imported.append(entry.fingerprint)
 
             self._audit.emit(
@@ -956,7 +961,9 @@ class VaultService:
 
     # ----------------------------------------------------------------- internal
 
-    def _import_entry(self, opened: _OpenedVault, entry: VaultKeyEntry) -> bool:
+    def _import_entry(
+        self, opened: _OpenedVault, entry: VaultKeyEntry, legitimate: set[str]
+    ) -> bool:
         """Import one vault entry into the keyring; True if its key landed."""
         armored = opened.key_material(entry.fingerprint)
         try:
@@ -974,7 +981,13 @@ class VaultService:
 
         # Remove any smuggled keys that were not in the user's selection.
         for smuggled_fp in set(results) - {entry.fingerprint}:
-            remove_smuggled_key(self._gpg, self._audit, smuggled_fp, including_secret=True)
+            remove_smuggled_key(
+                self._gpg,
+                self._audit,
+                smuggled_fp,
+                including_secret=True,
+                existing=legitimate,
+            )
         self._audit.emit(
             "key_imported",
             outcome=OUTCOME_OK,
@@ -1106,6 +1119,10 @@ class VaultService:
                 )
             except (GPGCardError, GPGPassphraseError, GPGProcessError) as exc:
                 last_error = exc
+                if isinstance(exc, GPGCardPinError):
+                    # A wrong PIN is wrong for every slot of this card; trying
+                    # the next one would only use up its remaining attempts.
+                    break
                 continue
             return file_key_from_bytes(plaintext)
         self._emit_import_failed(src, reason="smartcard")

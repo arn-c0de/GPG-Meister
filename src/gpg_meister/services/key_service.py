@@ -8,7 +8,7 @@ Sits between the UI layer and `gpg_service`, adding:
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -318,6 +318,7 @@ class KeyService:
     def import_armored(self, armored: str) -> list[str]:
         armored = _validate_public_import_blob(armored)
         planned_fingerprints = {entry.fingerprint for entry in self.plan_import(armored)}
+        existing = {key.fingerprint for key in self._gpg.list_keys()}
         try:
             fps = self._gpg.import_key(armored)
         except Exception as exc:
@@ -333,7 +334,9 @@ class KeyService:
                 retained_fps.append(fp)
                 self._audit.emit("key_imported", outcome=OUTCOME_OK, fingerprint=fp)
                 continue
-            remove_smuggled_key(self._gpg, self._audit, fp, including_secret=False)
+            remove_smuggled_key(
+                self._gpg, self._audit, fp, including_secret=False, existing=existing
+            )
         return retained_fps
 
     # ------------------------------------------------------------------- export
@@ -406,6 +409,7 @@ def remove_smuggled_key(
     fingerprint: str,
     *,
     including_secret: bool,
+    existing: Collection[str],
 ) -> None:
     """Delete a key that ``gpg --import`` pulled in but the user never selected.
 
@@ -414,7 +418,19 @@ def remove_smuggled_key(
     audit event marks a successful removal; a deletion failure is logged FAILED
     and re-raised as a ``ServiceError`` so a smuggled key never lingers silently.
     Shared by :meth:`KeyService.import_armored` and ``VaultService.import_keys``.
+
+    ``existing`` names the keys that belong in the keyring regardless of this
+    blob. They are never deleted: otherwise bundling someone's own key into a
+    blob would be a way to destroy it, private half included.
     """
+    if fingerprint in existing:
+        audit.emit(
+            "key_imported",
+            outcome=OUTCOME_WARNING,
+            fingerprint=fingerprint,
+            reason="unrequested_key_already_present",
+        )
+        return
     try:
         gpg.delete_key(fingerprint, including_secret=including_secret)
         audit.emit(

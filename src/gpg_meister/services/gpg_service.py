@@ -114,7 +114,15 @@ def _clean_env() -> dict[str, str]:
     `DYLD_INSERT_LIBRARIES`) and GPG-specific overrides that could subvert
     `--homedir` or the loopback pinentry policy.
     """
-    return {k: v for k, v in os.environ.items() if k in _GPG_ENV_ALLOWLIST}
+    env = {k: v for k, v in os.environ.items() if k in _GPG_ENV_ALLOWLIST}
+    # Failures are classified by GnuPG's English texts, so its messages must not
+    # be translated. The character set stays the user's: only the language is
+    # pinned, which means LC_ALL (it would override both) has to be split up.
+    charset = env.pop("LC_ALL", "") or env.get("LC_CTYPE", "") or env.get("LANG", "")
+    if charset:
+        env["LC_CTYPE"] = charset
+    env["LC_MESSAGES"] = "C"
+    return env
 
 
 @dataclass(frozen=True)
@@ -227,6 +235,16 @@ def _decode_output(data: bytes) -> str:
     return data.decode("utf-8", errors="replace")
 
 
+def _output_lines(data: bytes) -> list[str]:
+    """Split GnuPG's machine-readable output into lines, at ``\\n`` only.
+
+    ``str.splitlines`` also breaks at U+0085, U+2028 and U+2029. GnuPG passes
+    those through unescaped, so a user ID containing one could smuggle a forged
+    ``[GNUPG:]`` record (say, an ``IMPORT_OK`` for someone else's key) past us.
+    """
+    return [_decode_output(line.rstrip(b"\r")) for line in data.split(b"\n")]
+
+
 def _require_ok(proc: _GPGRun, message: str, *, ok: tuple[int, ...] = (0,)) -> None:
     """Raise ``GPGProcessError`` unless the run's return code is acceptable.
 
@@ -257,7 +275,7 @@ def _parse_colons_keys(data: bytes) -> list[dict[str, Any]]:
     # `fpr` records describe whichever key record preceded them, so the parser
     # has to remember whether that was the primary key or one of its subkeys.
     in_subkey = False
-    for raw_line in _decode_output(data).splitlines():
+    for raw_line in _output_lines(data):
         fields = raw_line.split(":")
         if not fields:
             continue
@@ -305,7 +323,7 @@ def _parse_colons_keys(data: bytes) -> list[dict[str, Any]]:
 
 def _parse_status(stderr: bytes) -> list[list[str]]:
     records: list[list[str]] = []
-    for line in _decode_output(stderr).splitlines():
+    for line in _output_lines(stderr):
         if not line.startswith("[GNUPG:] "):
             continue
         records.append(line.removeprefix("[GNUPG:] ").split())
@@ -324,6 +342,10 @@ _SIG_DOWNGRADE = {
 }
 
 
+# Position of the primary key's fingerprint in a VALIDSIG record (doc/DETAILS).
+_VALIDSIG_PRIMARY = 10
+
+
 def _evaluate_signature(
     records: Iterable[Sequence[str]],
 ) -> tuple[SignatureStatus, str | None, datetime | None]:
@@ -335,7 +357,9 @@ def _evaluate_signature(
     Revoked- or expired-key signatures still produce a ``VALIDSIG`` line (so the
     fingerprint is recovered) but are downgraded so callers never treat them as
     trustworthy. The signer fingerprint is bound to the full-length ``VALIDSIG``
-    fingerprint rather than the short key id from ``GOODSIG``/``BADSIG``.
+    fingerprint rather than the short key id from ``GOODSIG``/``BADSIG``. It is
+    the *primary* key's: a signature made by a signing subkey names that subkey
+    first, and the keyring (and with it the signer's trust) knows only primaries.
     """
     has_goodsig = False
     has_validsig = False
@@ -351,7 +375,7 @@ def _evaluate_signature(
             has_goodsig = True
         elif tag == "VALIDSIG" and len(record) > 1:
             has_validsig = True
-            signer_fp = record[1]
+            signer_fp = record[_VALIDSIG_PRIMARY] if len(record) > _VALIDSIG_PRIMARY else record[1]
             if len(record) > 3:
                 with contextlib.suppress(ValueError, OSError, OverflowError):
                     signed_at = datetime.fromtimestamp(float(record[3]), tz=UTC)
@@ -1116,7 +1140,9 @@ class GPGService:
             status_fd=True,
         )
         armored = _decode_output(proc.stdout)
-        if not armored:
+        # GnuPG skips a subkey it cannot unlock and still writes the rest, so
+        # output alone does not mean the export is complete.
+        if proc.returncode != 0 or not armored:
             err = _decode_output(proc.stderr)
             if "bad passphrase" in err.lower() or "bad_passphrase" in err.lower():
                 raise GPGPassphraseError("private key export failed: incorrect passphrase")
@@ -1128,6 +1154,24 @@ class GPGService:
                 msg += " — key missing or passphrase incorrect"
             raise GPGPassphraseError(msg)
         return armored
+
+    def check_passphrase(self, fingerprint: str, passphrase: SecureBytes) -> None:
+        """Raise ``GPGPassphraseError`` unless ``passphrase`` opens the secret key.
+
+        A trial signature proves nothing: gpg-agent caches the passphrase of a
+        recent operation and then accepts any other. The dry run of a passphrase
+        change always checks the one it is given, and changes nothing.
+        """
+        fp = validate_fingerprint(fingerprint)
+        proc = self._run_gpg(
+            ["--dry-run", "--passwd", fp], passphrase=passphrase, status_fd=True
+        )
+        # Judged by the status record: an offline primary key makes gpg exit
+        # non-zero although every secret part that is here was opened.
+        if ["SUCCESS", "keyedit.passwd"] not in _parse_status(proc.status):
+            raise GPGPassphraseError(
+                f"passphrase check failed: {_decode_output(proc.stderr)[:200]}"
+            )
 
     # --------------------------------------------------------------------- import
 

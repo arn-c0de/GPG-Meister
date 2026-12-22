@@ -14,6 +14,7 @@ from gpg_meister.models.vault import CipherAlgorithm
 from gpg_meister.security.kdf import default_params
 from gpg_meister.security.key_unlock import generate_key_secret, wrap_with_passphrase
 from gpg_meister.security.secure_bytes import SecureBytes, secure_from_text
+from gpg_meister.services.errors import GPGPassphraseError
 from gpg_meister.services.gpg_service import GPGService, GPGServiceConfig
 from gpg_meister.services.key_unlock_service import KeyUnlockService
 from gpg_meister.services.message_service import MessageService
@@ -138,3 +139,74 @@ def test_balanced_vault_round_trips_and_skipped_checksum_reaches_the_import(
         fingerprints=[fingerprint],
         skip_checksum=True,
     ) == [fingerprint]
+
+
+def test_vault_import_keeps_a_key_the_user_already_had(
+    isolated_gpg: GPGService,
+    gpg_binary: Path,
+    tmp_path: Path,
+    audit: AuditLog,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A vault entry that bundles the user's own key must not get it deleted."""
+    author = _second_home(tmp_path, gpg_binary)
+    own = _generate(isolated_gpg, "owner", secure_from_text(PASSPHRASE))
+    offered = _generate(author, "offer", secure_from_text(PASSPHRASE))
+    bundled = isolated_gpg.export_private_key(own, secure_from_text(PASSPHRASE))
+    export = author.export_private_key
+    monkeypatch.setattr(author, "export_private_key", lambda fp, pw: export(fp, pw) + bundled)
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.chmod(0o755)
+    vault = shared / "v.gpgm"
+    VaultService(gpg=author, audit=audit).create(
+        target_path=vault,
+        master_passphrase=secure_from_text(MASTER),
+        gpg_passphrases={offered: secure_from_text(PASSPHRASE)},
+        fingerprints=[offered],
+        kdf_params=params_for_profile(KDFProfile.BALANCED),
+    )
+    assert shared.stat().st_mode & 0o777 == 0o755
+
+    imported = VaultService(gpg=isolated_gpg, audit=audit).import_keys(
+        source_path=vault, master_passphrase=secure_from_text(MASTER)
+    )
+
+    assert imported == [offered]
+    assert {k.fingerprint for k in isolated_gpg.list_keys(secret=True)} == {own, offered}
+
+
+def test_passphrase_check_is_not_fooled_by_the_agent_cache(isolated_gpg: GPGService) -> None:
+    fp = _generate(isolated_gpg, "cache", secure_from_text(PASSPHRASE))
+    isolated_gpg.sign(b"x", fingerprint=fp, passphrase=secure_from_text(PASSPHRASE))
+
+    isolated_gpg.check_passphrase(fp, secure_from_text(PASSPHRASE))
+    with pytest.raises(GPGPassphraseError):
+        isolated_gpg.check_passphrase(fp, secure_from_text("not the passphrase"))
+
+
+def test_a_partial_private_key_export_is_an_error(isolated_gpg: GPGService) -> None:
+    """GnuPG skips a subkey it cannot unlock and still writes the rest."""
+    fp = _generate(isolated_gpg, "parts", secure_from_text(PASSPHRASE))
+    listing = isolated_gpg._run_gpg(["--with-colons", "--with-keygrip", "--list-secret-keys"])
+    grips = [ln.split(b":")[9].decode() for ln in listing.stdout.split(b"\n") if ln[:4] == b"grp:"]
+    subkey_file = isolated_gpg.config.home_dir / "private-keys-v1.d" / f"{grips[1]}.key"
+    subkey_file.write_bytes(b"damaged")
+
+    with pytest.raises(GPGPassphraseError):
+        isolated_gpg.export_private_key(fp, secure_from_text(PASSPHRASE))
+
+
+def test_signature_by_a_subkey_finds_the_signer(isolated_gpg: GPGService) -> None:
+    fp = _generate(isolated_gpg, "subby", secure_from_text(PASSPHRASE))
+    isolated_gpg._run_gpg(
+        ["--quick-add-key", fp, "ed25519", "sign", "1y"], passphrase=secure_from_text(PASSPHRASE)
+    )
+    signed = isolated_gpg.sign(
+        b"text", fingerprint=fp, passphrase=secure_from_text(PASSPHRASE), detached=False
+    )
+
+    status, signer, _ = isolated_gpg.verify(signed.encode())
+
+    assert status is SignatureStatus.VALID
+    assert signer == fp

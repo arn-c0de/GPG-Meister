@@ -6,6 +6,15 @@ All notable changes to this project will be documented in this file.
 
 ### Security
 
+- Importing a vault or public key no longer deletes a key you already had when
+  the imported data happens to contain it as well. For a vault, that included the
+  private key.
+- A user ID containing a Unicode line separator can no longer forge GnuPG status
+  records, such as the report of which keys were imported.
+- Binding a security key to an existing key now really checks the passphrase.
+  While gpg-agent had the right one cached, a wrong one was accepted and sealed.
+- A vault is no longer opened slot by slot with a card PIN the card has already
+  rejected, which could use up all its attempts.
 - Raised the `cryptography` floor to 50.0.0 for CVE-2026-69247
   (GHSA-g6cj-pr64-35w5): PKCS#7 `EnvelopedData` decryption reported
   `RecipientInfo` failures in distinguishable ways, giving an application that
@@ -72,6 +81,18 @@ does *not* protect against: the private key stays on disk, so an OpenPGP card
 remains the stronger option where the hardware supports one.
 
 ### Fixed
+
+**Lost data and misleading results**
+
+- A private key that GnuPG could export only in part, or not at all, now stops the
+  vault backup instead of leaving an incomplete backup that looks successful.
+- Encrypting a folder no longer drops hard-linked files, and a failed run leaves
+  an existing encrypted file of the same name untouched.
+- Creating or opening a vault no longer changes the permissions of the folder it
+  is in. Saving to folders owned by someone else (such as `/tmp`) works.
+- Signatures made with a signing subkey show the signer's trust.
+- GnuPG errors are recognised when the system language is not English.
+- A locked audit log no longer makes a completed operation look failed.
 
 **Logic and usability errors in the interface**
 

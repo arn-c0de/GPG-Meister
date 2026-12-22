@@ -40,6 +40,9 @@ class _GPG:
     def import_key(self, _armored: object) -> list[str]:
         return self.returned_fingerprints
 
+    def list_keys(self) -> list[object]:
+        return []
+
     def delete_key(self, fingerprint: str, *, including_secret: bool = False) -> None:
         self.deleted.append((fingerprint, including_secret))
 

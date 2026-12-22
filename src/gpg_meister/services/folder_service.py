@@ -72,15 +72,18 @@ class FolderService:
         elif passphrase is None:
             raise ValueError("choose a recipient key or enter a passphrase")
 
-        with _temp_file(target.parent) as archive:
+        # Encrypted next to the target and then moved over it, so that a failure
+        # (a full disk, say) never destroys an older backup of the same name.
+        with _temp_file(target.parent) as archive, _temp_file(target.parent) as encrypted:
             file_count = _pack(folder, archive)
             self._gpg.encrypt_file(
                 archive,
-                target,
+                encrypted,
                 recipient_fingerprints=recipients,
                 passphrase=None if recipients else passphrase,
                 always_trust=trust_confirmed,
             )
+            os.replace(encrypted, target)
         self._audit.emit(
             "folder_encrypted",
             outcome=OUTCOME_OK,
@@ -150,6 +153,12 @@ def _pack(folder: Path, archive: Path) -> int:
 
     def _regular_only(info: tarfile.TarInfo) -> tarfile.TarInfo | None:
         nonlocal file_count
+        if info.islnk():
+            # tarfile records a second name of the same file as a link to the
+            # first. Store it as a file of its own; dropping it would lose data.
+            info.type = tarfile.REGTYPE
+            info.linkname = ""
+            info.size = (folder.parent / info.name).stat().st_size
         if info.isfile():
             file_count += 1
         elif not info.isdir():

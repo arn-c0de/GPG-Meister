@@ -303,7 +303,7 @@ def parse_card_status(output: str) -> CardInfo | None:
     slot_fingerprints: tuple[str, str, str] = ("", "", "")
     key_attributes: list[str] = []
 
-    for raw_line in output.splitlines():
+    for raw_line in output.split("\n"):
         if ":" not in raw_line:
             continue
         record, values = _split_record(raw_line)

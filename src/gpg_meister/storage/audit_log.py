@@ -231,9 +231,13 @@ class AuditLog:
 
         with self._lock:
             if self._hash_chain:
-                with FileLock(self._path, exclusive=True, timeout=5.0):
-                    self._prev_hash, self._seq = self._scan_tail_state()
-                    self._write_record(record)
+                try:
+                    with FileLock(self._path, exclusive=True, timeout=5.0):
+                        self._prev_hash, self._seq = self._scan_tail_state()
+                        self._write_record(record)
+                except (OSError, RuntimeError) as exc:
+                    # Not getting the lock is an I/O failure like any other.
+                    self._record_dropped(exc)
             else:
                 self._write_record(record)
 
@@ -255,13 +259,7 @@ class AuditLog:
             # event — key material cannot be un-generated or un-deleted.  Fall
             # back to stderr so the failure is visible without crashing the app,
             # and track the loss so it is reported rather than vanishing silently.
-            self._dropped += 1
-            _log.error(
-                "audit log write failed (%s): %s [%d dropped so far]",
-                type(exc).__name__,
-                exc,
-                self._dropped,
-            )
+            self._record_dropped(exc)
             return
         self._dropped = 0
         self._seq += 1
@@ -272,6 +270,15 @@ class AuditLog:
                     self._tip_path,
                     (f"{self._prev_hash} {self._seq - 1}\n").encode("ascii"),
                 )
+
+    def _record_dropped(self, exc: Exception) -> None:
+        self._dropped += 1
+        _log.error(
+            "audit log write failed (%s): %s [%d dropped so far]",
+            type(exc).__name__,
+            exc,
+            self._dropped,
+        )
 
     def close(self) -> None:
         with self._lock:

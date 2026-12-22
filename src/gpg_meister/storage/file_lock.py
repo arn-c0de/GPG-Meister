@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 from types import TracebackType
 
-from gpg_meister.storage.permissions import ensure_dir
+from gpg_meister.storage.permissions import ensure_dir, reject_symlink
 
 
 class FileLockTimeoutError(TimeoutError):
@@ -57,7 +57,12 @@ class FileLock:
         if self._fd is not None:
             raise RuntimeError("FileLock already acquired")
 
-        ensure_dir(self._lock_path.parent, mode=0o700)
+        # The lock often sits in a folder the user chose, so an existing one keeps
+        # its permissions; only a folder created here is made private.
+        parent = self._lock_path.parent
+        reject_symlink(parent)
+        if not parent.exists():
+            ensure_dir(parent, mode=0o700)
         deadline = time.monotonic() + self._timeout
 
         # O_NOFOLLOW prevents following a symlink swapped in between the parent

@@ -69,10 +69,6 @@ from gpg_meister.storage.metadata_store import MetadataStore
 
 _T = TypeVar("_T")
 
-# Signed during verification. Never leaves the process; only the fact that
-# signing succeeded matters.
-_PROBE_DATA = b"gpg-meister unlock verification"
-
 
 class KeyUnlockError(ServiceError):
     """A key could not be bound to a token, or unlocked with one."""
@@ -262,13 +258,9 @@ class KeyUnlockService:
         self._emit(event, outcome=OUTCOME_OK, slot_count=len(slots))
 
     def _verify_passphrase(self, fingerprint: str, passphrase: SecureBytes) -> None:
-        """Prove the passphrase opens the key, by signing with it.
-
-        Signing rather than exporting: both need the passphrase, only one pulls
-        secret-key material into this process.
-        """
+        """Prove the passphrase opens the key, without pulling the key in here."""
         try:
-            self._gpg.sign(_PROBE_DATA, fingerprint=fingerprint, passphrase=passphrase)
+            self._gpg.check_passphrase(fingerprint, passphrase)
         except ServiceError as exc:
             raise KeyUnlockError(
                 "that passphrase does not open this key, so it was not enrolled"
