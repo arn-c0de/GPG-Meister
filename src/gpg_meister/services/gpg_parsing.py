@@ -111,6 +111,7 @@ def to_key_info(entry: dict[str, Any]) -> KeyInfo:
         is_revoked=str(entry.get("trust", "")) == "r",
         has_private_key="sec" in entry.get("type", "") if isinstance(entry.get("type"), str) else False,
         is_stub=is_stub,
+        has_local_subkeys=bool(entry.get("local_subkeys")),
         card_serial=card_serial,
         subkey_fingerprints=subkeys,
         trust=_trust_from_gpg(str(entry.get("trust", "-"))[:1] or "-"),
@@ -177,6 +178,8 @@ def parse_colons_keys(data: bytes) -> list[dict[str, Any]]:
             # record's field 15) stays the authority on that, so a key whose
             # primary is still on disk remains exportable.
             token_sn = fields[14] if len(fields) > 14 else ""
+            if token_sn == _SECRET_AVAILABLE:
+                current["local_subkeys"] = True
             if not current.get("card_sn"):
                 current["card_sn"] = token_state(token_sn)[0]
         elif rec_type == "fpr" and current is not None and len(fields) > 9:
@@ -201,6 +204,29 @@ def parse_status(stderr: bytes) -> list[list[str]]:
             continue
         records.append(line.removeprefix("[GNUPG:] ").split())
     return records
+
+
+# IMPORT_OK's flag for "contains a private key", and the position of the number
+# of private keys read in IMPORT_RES (doc/DETAILS).
+_IMPORT_OK_SECRET = 16
+_IMPORT_RES_SEC_READ = 10
+
+
+def secret_import_failed(records: Iterable[Sequence[str]]) -> bool:
+    """True when GnuPG read a private key but did not store it completely.
+
+    The public half is imported, and reported with ``IMPORT_OK``, before the
+    private half is handed to gpg-agent. That first record alone therefore says
+    nothing about whether the private key arrived.
+    """
+    read = stored = 0
+    for record in records:
+        if len(record) > 1 and record[0] == "IMPORT_OK" and record[1].isdigit():
+            stored += bool(int(record[1]) & _IMPORT_OK_SECRET)
+        elif len(record) > _IMPORT_RES_SEC_READ and record[0] == "IMPORT_RES":
+            count = record[_IMPORT_RES_SEC_READ]
+            read = int(count) if count.isdigit() else 0
+    return stored < read
 
 
 # GnuPG emits exactly one of these per signature; the ones other than GOODSIG

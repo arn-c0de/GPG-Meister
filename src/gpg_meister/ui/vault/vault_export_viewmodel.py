@@ -103,7 +103,7 @@ class VaultExportViewModel(OperationViewModel):
         # Auto-unlock stub keys (no passphrase needed).
         for fp in fingerprints:
             key = self._key_map.get(fp)
-            if key and key.is_stub and fp not in self._unlocked_fps:
+            if key and key.has_nothing_to_export and fp not in self._unlocked_fps:
                 self._unlocked_fps.add(fp)
                 self.key_unlock_state_changed.emit(fp, True)
 
@@ -167,7 +167,7 @@ class VaultExportViewModel(OperationViewModel):
         if self._unlock is None:
             return False
         key = self._key_map.get(fp)
-        if key is not None and key.is_stub:
+        if key is not None and key.has_nothing_to_export:
             return False
         return self._unlock.methods_for(fp).has_token
 
@@ -214,7 +214,7 @@ class VaultExportViewModel(OperationViewModel):
 
     def is_key_unlocked(self, fp: str) -> bool:
         key = self._key_map.get(fp)
-        if key and key.is_stub:
+        if key and key.has_nothing_to_export:
             return True
         return fp in self._unlocked_fps
 

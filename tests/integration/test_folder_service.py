@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import tarfile
 from pathlib import Path
 
@@ -169,3 +170,15 @@ def test_unpack_rejects_non_archive(tmp_path: Path) -> None:
     bogus.write_text("not a tar")
     with pytest.raises(ValueError, match="not a valid encrypted folder"):
         _unpack(bogus, _out(tmp_path))
+
+
+@pytest.mark.skipif(os.sep == "\\", reason="a backslash is a separator on Windows")
+def test_names_with_a_backslash_survive(folders: FolderService, source: Path, tmp_path: Path) -> None:
+    """Systemd units are named like this; refusing them made the backup unreadable."""
+    name = "dev-disk\\x2dby.mount"
+    (source / name).write_text("unit")
+    target = tmp_path / "project.tar.gpg"
+    with SecureBytes.from_bytes(_PASSPHRASE) as pw:
+        folders.encrypt_folder(source, target, passphrase=pw)
+        result = folders.decrypt_folder(target, _out(tmp_path), passphrase=pw)
+    assert (result.folder / name).read_text() == "unit"

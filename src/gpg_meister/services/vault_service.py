@@ -368,9 +368,12 @@ class VaultService:
             fingerprint=fp,
             user_ids=key.user_ids,
             has_private_key=has_private,
-            is_stub=key.is_stub or (not has_private and key.has_private_key),
+            is_stub=not has_private and (key.is_stub or key.has_private_key),
             created_at=key.created_at,
             expires_at=key.expires_at,
+            unlock_slots=(
+                self._unlock.export_slots(fp) if has_private and self._unlock is not None else ()
+            ),
         )
         return CollectedEntry(entry=entry, public_key=public_key, private_key=private_key)
 
@@ -379,11 +382,12 @@ class VaultService:
     ) -> bytes | None:
         """Export the private key armor, or None for public-only keys.
 
-        Smartcard stubs cannot have their private parts exported and are
-        skipped up front. Any failure after that aborts the vault: a backup that
+        Keys with no private part on this computer (smartcard stubs) have
+        nothing to export and are skipped up front. An offline primary key does
+        not count as one while its subkeys are here. Any failure after that aborts the vault: a backup that
         silently lacks a private key is worse than none.
         """
-        if not key.has_private_key or key.is_stub:
+        if not key.has_private_key or key.has_nothing_to_export:
             self._audit.emit(
                 "key_exported_public",
                 outcome=OUTCOME_OK,
@@ -529,13 +533,16 @@ class VaultService:
                 including_secret=True,
                 existing=legitimate,
             )
+        landed = entry.fingerprint in results
+        if landed and entry.unlock_slots and self._unlock is not None:
+            self._unlock.restore_slots(entry.fingerprint, entry.unlock_slots)
         self._audit.emit(
             "key_imported",
             outcome=OUTCOME_OK,
             fingerprint=entry.fingerprint,
             has_private_key=entry.has_private_key,
         )
-        return entry.fingerprint in results
+        return landed
 
     def _open(
         self,

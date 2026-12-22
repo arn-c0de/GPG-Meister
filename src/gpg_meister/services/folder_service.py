@@ -215,7 +215,11 @@ def _archive_root(members: Sequence[tarfile.TarInfo]) -> str:
         if not (member.isfile() or member.isdir()):
             raise ValueError("the encrypted folder contains links or special files")
         name = PurePosixPath(member.name)
-        if name.is_absolute() or ".." in name.parts or "\\" in member.name:
+        # A backslash separates folders only on Windows. Elsewhere it is an ordinary
+        # character (systemd unit names use it), and refusing it would make a
+        # folder that was encrypted here impossible to get back.
+        separator_in_name = os.sep == "\\" and "\\" in member.name
+        if name.is_absolute() or ".." in name.parts or separator_in_name:
             raise ValueError("the encrypted folder contains an unsafe path")
         roots.add(name.parts[0])
     if len(roots) != 1:

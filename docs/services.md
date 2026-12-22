@@ -79,7 +79,7 @@ disk.
 1. Validate fingerprints.
 2. Acquire a file lock.
 3. Export public or private key material from GPG.
-4. Build a `VaultManifest`.
+4. Build a `VaultManifest`, including the unlock slots of keys bound to a security key.
 5. Derive the vault key from the master passphrase, or generate one and wrap it per unlock method.
 6. Encrypt the manifest.
 7. Write the vault atomically, plus a SHA-256 sidecar.
@@ -90,7 +90,7 @@ disk.
 1. Open the vault and read its unlock methods from the header.
 2. Decrypt and validate the manifest.
 3. Preview the keys without changing the keyring.
-4. Import the selected entries into GPG.
+4. Import the selected entries into GPG and restore their unlock slots.
 
 The frame and ciphers are described under [Security](security.md#vault-frame-vault_formatpy);
 locking and atomic writes under [Storage](storage.md).

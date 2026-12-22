@@ -48,8 +48,13 @@ def _serialise_manifest(manifest: VaultManifest) -> bytes:
 
     `model_dump(mode="json")` converts datetimes to ISO-8601 strings first, so
     they round-trip without precision loss and without msgpack extension types.
+    An empty ``unlock_slots`` is left out: releases that predate the field reject
+    unknown ones, and an ordinary vault must stay readable for them.
     """
     obj = manifest.model_dump(mode="json")
+    for entry in obj["keys"]:
+        if not entry["unlock_slots"]:
+            del entry["unlock_slots"]
     return msgpack.packb(obj, use_bin_type=True)  # type: ignore[no-any-return]
 
 

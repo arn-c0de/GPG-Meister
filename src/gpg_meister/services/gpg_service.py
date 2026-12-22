@@ -65,6 +65,7 @@ from gpg_meister.services.gpg_parsing import (
     raise_for_card_failure,
     require_decrypt_ok,
     require_ok,
+    secret_import_failed,
     to_key_info,
 )
 from gpg_meister.services.gpg_process import (
@@ -327,6 +328,7 @@ class GPGService:
                     update={
                         "has_private_key": True,
                         "is_stub": secret_info.is_stub,
+                        "has_local_subkeys": secret_info.has_local_subkeys,
                         "card_serial": secret_info.card_serial,
                     }
                 )
@@ -542,11 +544,20 @@ class GPGService:
     # --------------------------------------------------------------------- import
 
     def import_key(self, armored: str | bytes | bytearray | memoryview) -> list[str]:
+        """Import key data and return the fingerprints GnuPG accepted.
+
+        Raises when a private key was in the data but did not reach the keyring.
+        """
         input_data = armored.encode("utf-8") if isinstance(armored, str) else armored
         proc = self._run_gpg(["--import"], input_data=input_data, status_fd=True)
+        records = parse_status(proc.status)
+        if secret_import_failed(records):
+            raise GPGProcessError(
+                f"private key was not imported: {decode_output(proc.stderr)[-200:]}"
+            )
         fingerprints = [
             record[2]
-            for record in parse_status(proc.status)
+            for record in records
             if record and record[0] == "IMPORT_OK" and len(record) > 2
         ]
         if not fingerprints:

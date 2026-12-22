@@ -189,3 +189,19 @@ def test_create_rejects_symlink_target(tmp_path: Path) -> None:
             gpg_passphrases={},
             fingerprints=["A" * 40],
         )
+
+
+def test_a_vault_without_unlock_slots_stays_readable_for_older_releases() -> None:
+    """They reject unknown manifest fields, so the new one must not appear unused."""
+    entry = VaultKeyEntry(
+        fingerprint="A" * 40,
+        user_ids=("Alice",),
+        has_private_key=False,
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    manifest = VaultManifest(
+        created_at=datetime(2026, 1, 1, tzinfo=UTC), app_version="test", keys=(entry,)
+    )
+    payload = serialise_segmented_payload((CollectedEntry(entry, b"public", None),), manifest)
+    assert b"unlock_slots" not in payload
+    assert deserialise_segmented_payload(payload)[0] == manifest

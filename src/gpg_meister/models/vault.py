@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 from datetime import datetime
 from enum import StrEnum
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -43,6 +44,10 @@ MAX_VAULT_SLOT_LABEL_LENGTH = 128
 MAX_VAULT_KEYS = 1024
 MAX_VAULT_USER_IDS = 16
 MAX_VAULT_USER_ID_LENGTH = 512
+# Mirrors models.key_unlock, which imports this module. A serialised slot is well
+# under 4 KiB even with the longest credential id CTAP2 allows.
+MAX_VAULT_UNLOCK_SLOTS = 8
+MAX_VAULT_UNLOCK_SLOT_LENGTH = 8 * 1024
 MAX_VAULT_DESCRIPTION_LENGTH = 4096
 MAX_VAULT_CREATED_BY_LENGTH = 256
 MAX_VAULT_ARMOR_LENGTH = 8 * 1024 * 1024  # 8 MB — accommodates large keyblocks with many certifications
@@ -276,6 +281,12 @@ class VaultKeyEntry(BaseModel):
     is_stub: bool = False
     created_at: datetime
     expires_at: datetime | None = None
+    # The key's ``KeyUnlockSlot`` records as JSON. A key created with a security
+    # key has a generated passphrase that exists only inside these, so a backup
+    # without them restores a key nobody can open.
+    unlock_slots: tuple[
+        Annotated[str, Field(max_length=MAX_VAULT_UNLOCK_SLOT_LENGTH)], ...
+    ] = Field(default=(), max_length=MAX_VAULT_UNLOCK_SLOTS)
 
     @field_validator("fingerprint")
     @classmethod

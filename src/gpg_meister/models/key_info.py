@@ -73,6 +73,9 @@ class KeyInfo(BaseModel):
     is_revoked: bool = False
     has_private_key: bool = False
     is_stub: bool = False
+    # True when at least one subkey's private half is on this computer. With an
+    # offline primary key (``is_stub``) those subkeys are all there is to back up.
+    has_local_subkeys: bool = False
     # Token serial (OpenPGP AID) reported by GnuPG for a smartcard-backed key;
     # empty for keys whose secret material is stored locally.
     card_serial: str = ""
@@ -117,6 +120,11 @@ class KeyInfo(BaseModel):
         if self.has_private_key:
             return KeyStorage.LOCAL
         return KeyStorage.PUBLIC_ONLY
+
+    @property
+    def has_nothing_to_export(self) -> bool:
+        """True for a stub without any private part on this computer."""
+        return self.is_stub and not self.has_local_subkeys
 
     @property
     def all_fingerprints(self) -> tuple[str, ...]:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,7 @@ from gpg_meister.models.kdf_params import (
 )
 from gpg_meister.models.key_info import KeyAlgorithm
 from gpg_meister.models.key_unlock import FidoCredential
-from gpg_meister.security.key_unlock import TOKEN_SECRET_LEN
+from gpg_meister.security.key_unlock import TOKEN_SECRET_LEN, wrap_with_passphrase
 from gpg_meister.security.secure_bytes import SecureBytes
 from gpg_meister.services.errors import GPGPassphraseError, GPGValidationError
 from gpg_meister.services.fido_service import FidoPinError, FidoTouchError
@@ -57,7 +58,9 @@ class _FakeFido:
         self.derive_calls = 0
         self.credential = _credential()
 
-    def enroll(self, *, pin: SecureBytes, user_label: str, on_touch: object = None) -> tuple:
+    def enroll(
+        self, *, pin: SecureBytes, user_label: str, on_touch: object = None
+    ) -> tuple[FidoCredential, SecureBytes]:
         if self.enroll_error is not None:
             raise self.enroll_error
         return self.credential, self._secret_for(self.credential)
@@ -102,7 +105,7 @@ class _FakeGPG:
 
 
 @pytest.fixture
-def store(tmp_path: Path) -> MetadataStore:
+def store(tmp_path: Path) -> Iterator[MetadataStore]:
     with MetadataStore(tmp_path / "metadata.sqlite3") as opened:
         yield opened
 
@@ -439,3 +442,19 @@ def test_an_unwritable_audit_record_does_not_cost_the_user_the_key(
         assert gpg.deleted == []
         with service.unlock_with_token(FPR, pin=pin) as recovered:
             assert recovered.to_bytes() == gpg.generated_passphrase
+
+
+def test_restoring_slots_skips_bad_and_expensive_ones(store: MetadataStore) -> None:
+    """A vault can come from someone else, so its slots are not trusted blindly."""
+    service = _service(store, _FakeGPG(), _FakeFido())
+    with SecureBytes.from_bytes(b"secret") as secret, SecureBytes.from_bytes(b"typed") as typed:
+        good = wrap_with_passphrase(secret, typed, params=CHEAP)
+    assert good.kdf is not None
+    greedy = good.model_copy(update={"kdf": good.kdf.model_copy(update={"memory_cost": 2**21})})
+
+    added = service.restore_slots(
+        FPR, ["not json", greedy.model_dump_json(), good.model_dump_json()]
+    )
+
+    assert added == 1
+    assert [slot for _id, slot in store.unlock_slots(FPR)] == [good]

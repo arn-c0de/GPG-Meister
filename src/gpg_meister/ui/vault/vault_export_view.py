@@ -287,7 +287,7 @@ class VaultExportView(QWidget):
 
     def _init_item_name(self, item: QListWidgetItem, key: KeyInfo) -> None:
         name_part = key.display_label
-        is_stub = key.is_stub
+        is_stub = key.has_nothing_to_export
         prefix = "☁ " if is_stub else "\U0001f512 "
         color = _COLOR_STUB if is_stub else _COLOR_LOCKED
         item.setData(self._NAME_ROLE, name_part)
@@ -299,7 +299,7 @@ class VaultExportView(QWidget):
         for key in keys:
             item = QListWidgetItem()
             item.setData(Qt.ItemDataRole.UserRole, key.fingerprint)
-            item.setData(Qt.ItemDataRole.UserRole + 1, key.is_stub)
+            item.setData(Qt.ItemDataRole.UserRole + 1, key.has_nothing_to_export)
             item.setData(self._STORAGE_ROLE, key.storage_label)
             self._init_item_name(item, key)
             self._key_list.addItem(item)

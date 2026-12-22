@@ -14,7 +14,11 @@ from gpg_meister.models.vault import CipherAlgorithm
 from gpg_meister.security.kdf import default_params
 from gpg_meister.security.key_unlock import generate_key_secret, wrap_with_passphrase
 from gpg_meister.security.secure_bytes import SecureBytes, secure_from_text
-from gpg_meister.services.errors import GPGPassphraseError, VaultChecksumMismatchError
+from gpg_meister.services.errors import (
+    GPGPassphraseError,
+    GPGProcessError,
+    VaultChecksumMismatchError,
+)
 from gpg_meister.services.gpg_service import GPGService, GPGServiceConfig
 from gpg_meister.services.key_unlock_service import KeyUnlockService
 from gpg_meister.services.message_service import MessageService
@@ -210,3 +214,84 @@ def test_signature_by_a_subkey_finds_the_signer(isolated_gpg: GPGService) -> Non
 
     assert status is SignatureStatus.VALID
     assert signer == fp
+
+
+def test_a_token_key_restored_from_a_vault_can_be_opened(
+    isolated_gpg: GPGService, gpg_binary: Path, tmp_path: Path, audit: AuditLog
+) -> None:
+    """Its passphrase exists only in the unlock slots, so the vault must carry them."""
+    vault = tmp_path / "v.gpgm"
+    with (
+        MetadataStore(tmp_path / "old.sqlite3") as old_store,
+        MetadataStore(tmp_path / "new.sqlite3") as new_store,
+    ):
+        secret = generate_key_secret()
+        slot = wrap_with_passphrase(secret, secure_from_text(EMERGENCY), params=default_params())
+        fp = _generate(isolated_gpg, "tokky", secret)
+        old_store.add_unlock_slot(fp, slot)
+        old_unlock = KeyUnlockService(gpg=isolated_gpg, fido=None, store=old_store)  # type: ignore[arg-type]
+        VaultService(gpg=isolated_gpg, audit=audit, unlock=old_unlock).create(
+            target_path=vault,
+            master_passphrase=secure_from_text(MASTER),
+            gpg_passphrases={fp: secret},
+            fingerprints=[fp],
+            kdf_params=params_for_profile(KDFProfile.BALANCED),
+        )
+
+        other = _second_home(tmp_path, gpg_binary)
+        new_unlock = KeyUnlockService(gpg=other, fido=None, store=new_store)  # type: ignore[arg-type]
+        restored = VaultService(gpg=other, audit=audit, unlock=new_unlock)
+        for _ in range(2):  # importing again must not duplicate the slot
+            assert restored.import_keys(
+                source_path=vault, master_passphrase=secure_from_text(MASTER)
+            ) == [fp]
+        assert len(new_store.unlock_slots(fp)) == 1
+
+        ciphertext = other.encrypt(b"hello", recipient_fingerprints=[fp], always_trust=True)
+        result = MessageService(gpg=other, audit=audit, unlock=new_unlock).decrypt(
+            ciphertext.encode(), passphrase=secure_from_text(EMERGENCY)
+        )
+        assert result.plaintext == b"hello"
+
+
+def test_a_vault_keeps_the_subkeys_of_an_offline_primary_key(
+    isolated_gpg: GPGService, gpg_binary: Path, tmp_path: Path, audit: AuditLog
+) -> None:
+    fp = _generate(isolated_gpg, "offln", secure_from_text(PASSPHRASE))
+    subkeys = isolated_gpg._run_gpg(
+        ["--armor", "--export-secret-subkeys", fp], passphrase=secure_from_text(PASSPHRASE)
+    ).stdout
+    laptop = _second_home(tmp_path, gpg_binary)
+    laptop.import_key(subkeys)
+    key = laptop.find_key(fp)
+    assert key.is_stub
+    assert not key.has_nothing_to_export
+
+    vault = tmp_path / "v.gpgm"
+    service = VaultService(gpg=laptop, audit=audit)
+    service.create(
+        target_path=vault,
+        master_passphrase=secure_from_text(MASTER),
+        gpg_passphrases={fp: secure_from_text(PASSPHRASE)},
+        fingerprints=[fp],
+        kdf_params=params_for_profile(KDFProfile.BALANCED),
+    )
+    laptop.delete_key(fp, including_secret=True)
+    service.import_keys(source_path=vault, master_passphrase=secure_from_text(MASTER))
+
+    ciphertext = laptop.encrypt(b"hello", recipient_fingerprints=[fp], always_trust=True)
+    plaintext, *_ = laptop.decrypt(ciphertext.encode(), passphrase=secure_from_text(PASSPHRASE))
+    assert plaintext == b"hello"
+
+
+def test_a_private_key_that_did_not_arrive_is_an_error(
+    isolated_gpg: GPGService, gpg_binary: Path, tmp_path: Path
+) -> None:
+    """GnuPG reports IMPORT_OK for the public half before it stores the private one."""
+    fp = _generate(isolated_gpg, "halfs", secure_from_text(PASSPHRASE))
+    armored = isolated_gpg.export_private_key(fp, secure_from_text(PASSPHRASE))
+    other = _second_home(tmp_path, gpg_binary)
+    (other.config.home_dir / "private-keys-v1.d").write_text("not a directory")
+
+    with pytest.raises(GPGProcessError, match="private key was not imported"):
+        other.import_key(armored)

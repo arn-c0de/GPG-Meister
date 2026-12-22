@@ -79,7 +79,9 @@ changed for this feature.
 
 Credentials are stored **on the token** (a discoverable credential), so the token
 can find them again even if this computer's database is lost. The PRF salt still
-lives in `metadata.sqlite3`, so back that file up along with your keys.
+lives in `metadata.sqlite3`. A [vault backup](getting-started.md#5-back-up-your-keys)
+of the key carries its unlock slots, and importing the vault restores them. A key
+exported any other way needs that file backed up along with it.
 
 ---
 

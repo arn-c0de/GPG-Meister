@@ -22,19 +22,22 @@ a working key.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import TypeVar
+
+from pydantic import ValidationError
 
 from gpg_meister.models.kdf_params import KDFParams
 from gpg_meister.models.key_info import KeyAlgorithm, normalise_fingerprint
 from gpg_meister.models.key_unlock import (
+    MAX_KEY_UNLOCK_SLOTS,
     FidoCredential,
     KeyUnlockSlot,
     UnlockSlotType,
     has_emergency_passphrase,
 )
-from gpg_meister.security.errors import DecryptionError
+from gpg_meister.security.errors import DecryptionError, VaultFormatError
 from gpg_meister.security.kdf import default_params
 from gpg_meister.security.key_unlock import (
     check_secret,
@@ -59,6 +62,7 @@ from gpg_meister.services.validation import (
     validate_key_algorithm_and_length,
     validate_user_name,
 )
+from gpg_meister.services.vault_crypto import validate_import_kdf
 from gpg_meister.storage.audit_log import (
     OUTCOME_FAILED,
     OUTCOME_OK,
@@ -375,6 +379,40 @@ class KeyUnlockService:
                     except (GPGPassphraseError, GPGProcessError):
                         continue
             raise
+
+    # -------------------------------------------------------------------- backup
+
+    def export_slots(self, fingerprint: str) -> tuple[str, ...]:
+        """Every unlock method of a key, serialised for a vault backup."""
+        return tuple(
+            slot.model_dump_json() for _id, slot in self._store.unlock_slots(fingerprint)
+        )
+
+    def restore_slots(self, fingerprint: str, serialised: Iterable[str]) -> int:
+        """Store unlock methods from a vault backup; return how many were added.
+
+        Methods the key already has are kept and not duplicated. The vault may
+        come from someone else, so a malformed slot, or one whose KDF would
+        exhaust this computer, is left out.
+        """
+        present = set(self.export_slots(fingerprint))
+        added = 0
+        for raw in serialised:
+            try:
+                slot = KeyUnlockSlot.model_validate_json(raw)
+                if slot.kdf is not None:
+                    validate_import_kdf(slot.kdf.to_params())
+            except (ValidationError, VaultFormatError):
+                continue
+            canonical = slot.model_dump_json()
+            if canonical in present:
+                continue
+            if len(present) >= MAX_KEY_UNLOCK_SLOTS:
+                break
+            self._store.add_unlock_slot(fingerprint, slot)
+            present.add(canonical)
+            added += 1
+        return added
 
     # ------------------------------------------------------------------- removal
 

@@ -9,6 +9,16 @@ All notable changes to this project will be documented in this file.
 - Importing a vault or public key no longer deletes a key you already had when
   the imported data happens to contain it as well. For a vault, that included the
   private key.
+- A vault backup now includes the unlock methods of a key created with a security
+  key. Its passphrase is generated and exists nowhere else, so the restored key
+  could not be opened by anything, not even its emergency passphrase. **Create a
+  new vault for such keys: earlier ones do not contain the unlock methods.**
+- A vault backup now includes the private subkeys of a key whose primary key is
+  kept offline. They were left out as if the key were on a smartcard.
+- Importing a vault no longer reports success when GnuPG stored only the public
+  half of a key.
+- An encrypted folder containing a file name with a backslash can be decrypted
+  again. Such files were encrypted without complaint and then refused.
 - A user ID containing a Unicode line separator can no longer forge GnuPG status
   records, such as the report of which keys were imported.
 - Binding a security key to an existing key now really checks the passphrase.
