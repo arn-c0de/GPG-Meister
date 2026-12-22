@@ -7,6 +7,7 @@ import base64
 import pytest
 from fido2.client import ClientError
 from fido2.ctap import CtapError
+from fido2.hid import CtapHidDevice
 
 from gpg_meister.models.key_unlock import PRF_SALT_LEN, FidoCredential
 from gpg_meister.security.secure_bytes import SecureBytes
@@ -41,7 +42,7 @@ class _FakeDevice:
 
 def _install_device(monkeypatch: pytest.MonkeyPatch, device: object, info: object) -> None:
     monkeypatch.setattr(
-        fido_service.CtapHidDevice, "list_devices", staticmethod(lambda: iter([device]))
+        CtapHidDevice, "list_devices", staticmethod(lambda: iter([device]))
     )
     monkeypatch.setattr(fido_service, "Ctap2", lambda _dev: type("C", (), {"info": info})())
 
@@ -51,7 +52,7 @@ def _install_device(monkeypatch: pytest.MonkeyPatch, device: object, info: objec
 
 def test_no_device_is_reported_as_a_missing_token(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        fido_service.CtapHidDevice, "list_devices", staticmethod(lambda: iter([]))
+        CtapHidDevice, "list_devices", staticmethod(lambda: iter([]))
     )
 
     token, reason = FidoService().probe()
@@ -72,7 +73,7 @@ def test_an_unreadable_device_node_names_the_udev_rules(
     def _boom() -> object:
         raise OSError(13, "Permission denied")
 
-    monkeypatch.setattr(fido_service.CtapHidDevice, "list_devices", staticmethod(_boom))
+    monkeypatch.setattr(CtapHidDevice, "list_devices", staticmethod(_boom))
 
     token, reason = FidoService().probe()
 
@@ -236,7 +237,7 @@ def test_a_ctap_status_wrapped_by_the_client_still_reaches_the_user(
 def test_client_errors_without_a_ctap_cause_are_translated_too(
     code: int, expected: type[Exception]
 ) -> None:
-    assert isinstance(_translate(ClientError(code)), expected)
+    assert isinstance(_translate(ClientError(code)), expected)  # type: ignore[no-untyped-call]
 
 
 # ------------------------------------------------------------------ plumbing

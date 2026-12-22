@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 import structlog
 
+from gpg_meister.storage.audit_log import ALLOWED_EVENTS as _AUDIT_EVENT_NAMES
 from gpg_meister.storage.log_config import (
-    _AUDIT_EVENT_NAMES,
     _REDACTED,
     _open_log_file,
     configure_logging,

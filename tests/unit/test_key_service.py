@@ -77,7 +77,7 @@ def test_list_keys_merges_user_context_from_metadata(tmp_path: Path) -> None:
         notes="Release pipeline",
     )
     audit = AuditLog(tmp_path / "audit.log")
-    service = KeyService(gpg=gpg, audit=audit, metadata=metadata)
+    service = KeyService(gpg=gpg, audit=audit, metadata=metadata)  # type: ignore[arg-type]
 
     keys = service.list_keys()
 
@@ -95,7 +95,7 @@ def test_update_context_persists_and_returns_enriched_key(tmp_path: Path) -> Non
     gpg = _FakeGPGService([key])
     metadata = MetadataStore(tmp_path / "meta.sqlite3")
     audit = AuditLog(tmp_path / "audit.log")
-    service = KeyService(gpg=gpg, audit=audit, metadata=metadata)
+    service = KeyService(gpg=gpg, audit=audit, metadata=metadata)  # type: ignore[arg-type]
 
     updated = service.update_context(
         key.fingerprint,
@@ -109,7 +109,9 @@ def test_update_context_persists_and_returns_enriched_key(tmp_path: Path) -> Non
     assert updated.purpose == "Encryption"
     assert updated.platform == "GitLab"
     assert updated.notes == "Rotates yearly"
-    assert metadata.get_key(key.fingerprint)["label"] == "Work"
+    row = metadata.get_key(key.fingerprint)
+    assert row is not None
+    assert row["label"] == "Work"
     metadata.close()
     audit.close()
 
@@ -118,7 +120,7 @@ def test_create_persists_optional_context_metadata(tmp_path: Path) -> None:
     gpg = _FakeGPGService([])
     metadata = MetadataStore(tmp_path / "meta.sqlite3")
     audit = AuditLog(tmp_path / "audit.log")
-    service = KeyService(gpg=gpg, audit=audit, metadata=metadata)
+    service = KeyService(gpg=gpg, audit=audit, metadata=metadata)  # type: ignore[arg-type]
 
     from gpg_meister.security.secure_bytes import SecureBytes
 
@@ -156,7 +158,7 @@ def test_delete_removes_metadata_row(tmp_path: Path) -> None:
     metadata = MetadataStore(tmp_path / "meta.sqlite3")
     metadata.upsert_key(key.fingerprint, label="Delete me")
     audit = AuditLog(tmp_path / "audit.log")
-    service = KeyService(gpg=gpg, audit=audit, metadata=metadata)
+    service = KeyService(gpg=gpg, audit=audit, metadata=metadata)  # type: ignore[arg-type]
 
     service.delete(key.fingerprint, including_secret=False)
 
@@ -179,7 +181,7 @@ def test_import_armored_removes_unplanned_imported_keys(tmp_path: Path) -> None:
     ]
     gpg._import_fingerprints = [planned_fp, smuggled_fp]
     audit = AuditLog(tmp_path / "audit.log")
-    service = KeyService(gpg=gpg, audit=audit)
+    service = KeyService(gpg=gpg, audit=audit)  # type: ignore[arg-type]
 
     imported = service.import_armored(
         "-----BEGIN PGP PUBLIC KEY BLOCK-----\n"

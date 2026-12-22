@@ -6,7 +6,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pathlib import Path
 
-from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
+import pytest
+from PySide6.QtWidgets import QInputDialog, QMessageBox
 
 from gpg_meister.models.config import AppConfig, AppearanceMode, AppPage
 from gpg_meister.services.config_service import load
@@ -14,6 +15,7 @@ from gpg_meister.storage.paths import AppPaths
 from gpg_meister.ui.appearance import apply_appearance
 from gpg_meister.ui.settings.settings_view import SettingsView
 from gpg_meister.ui.settings.settings_viewmodel import SettingsViewModel
+from tests.helpers import qt_app
 
 
 def _paths(root: Path) -> AppPaths:
@@ -25,8 +27,8 @@ def _paths(root: Path) -> AppPaths:
     )
 
 
-def test_factory_reset_requires_second_confirmation(tmp_path: Path, monkeypatch) -> None:
-    app = QApplication.instance() or QApplication([])
+def test_factory_reset_requires_second_confirmation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    app = qt_app()
     view = SettingsView(SettingsViewModel(AppConfig(), _paths(tmp_path)))
     scheduled: list[bool] = []
     view._vm.factory_reset_scheduled.connect(lambda: scheduled.append(True))
@@ -49,7 +51,7 @@ def test_factory_reset_requires_second_confirmation(tmp_path: Path, monkeypatch)
 
 
 def test_day_mode_selection_is_saved(tmp_path: Path) -> None:
-    app = QApplication.instance() or QApplication([])
+    app = qt_app()
     paths = _paths(tmp_path)
     view = SettingsView(SettingsViewModel(AppConfig(), paths))
 
@@ -63,7 +65,7 @@ def test_day_mode_selection_is_saved(tmp_path: Path) -> None:
 
 
 def test_day_mode_keeps_widget_style_and_font() -> None:
-    app = QApplication.instance() or QApplication([])
+    app = qt_app()
     style_before = app.style().objectName()
     font_before = app.font().toString()
     stylesheet_before = app.styleSheet()
@@ -92,7 +94,7 @@ def test_persist_last_open_page_does_not_save_pending_settings(tmp_path: Path) -
 
 
 def test_language_combo_uses_available_translation_resources(tmp_path: Path) -> None:
-    app = QApplication.instance() or QApplication([])
+    app = qt_app()
     view = SettingsView(SettingsViewModel(AppConfig(locale="de"), _paths(tmp_path)))
 
     codes = {
@@ -107,9 +109,9 @@ def test_language_combo_uses_available_translation_resources(tmp_path: Path) -> 
 
 def test_factory_reset_schedules_when_second_confirmation_matches(
     tmp_path: Path,
-    monkeypatch,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    app = QApplication.instance() or QApplication([])
+    app = qt_app()
     paths = _paths(tmp_path)
     view = SettingsView(SettingsViewModel(AppConfig(), paths))
     scheduled: list[bool] = []

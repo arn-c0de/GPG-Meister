@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ctypes
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -66,7 +67,7 @@ def test_libgcrypt_with_the_curve25519_bug_is_reported(monkeypatch: MonkeyPatch)
     def codes(version: str) -> list[str]:
         output = f"gpg (GnuPG) 2.4.8\nlibgcrypt {version}\n"
         monkeypatch.setattr(
-            env.subprocess, "run", lambda *_args, **_kwargs: SimpleNamespace(stdout=output)
+            subprocess, "run", lambda *_args, **_kwargs: SimpleNamespace(stdout=output)
         )
         return [warning.code for warning in env.check_libgcrypt(Path("/usr/bin/gpg"))]
 

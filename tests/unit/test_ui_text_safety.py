@@ -53,7 +53,7 @@ def test_untrusted_labels_use_plain_text() -> None:
     banner = WarningBanner(malicious)
     assert banner._message_label.textFormat() is Qt.TextFormat.PlainText
 
-    detail = KeyDetailView(_key_info(malicious), _FakeKeyService())
+    detail = KeyDetailView(_key_info(malicious), _FakeKeyService())  # type: ignore[arg-type]
     uid_labels = [label for label in detail.findChildren(QLabel) if label.text() == malicious]
     assert uid_labels
     assert all(label.textFormat() is Qt.TextFormat.PlainText for label in uid_labels)

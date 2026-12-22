@@ -5,13 +5,16 @@ import time
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from pathlib import Path
+
+import pytest
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
+from PySide6.QtWidgets import QInputDialog, QMessageBox
 
 from gpg_meister.models.key_info import KeyInfo, TrustLevel
 from gpg_meister.ui.keys.key_list_view import KeyListView
 from gpg_meister.ui.keys.key_list_viewmodel import KeyListViewModel
-from tests.helpers import make_key
+from tests.helpers import make_key, qt_app
 
 VALID_FP = "ABCDEF0123456789ABCDEF0123456789ABCDEF01"
 
@@ -26,8 +29,8 @@ def _key(*, has_private_key: bool) -> KeyInfo:
 
 
 def test_new_key_button_reenabled_after_initial_refresh() -> None:
-    app = QApplication.instance() or QApplication([])
-    view = KeyListView(KeyListViewModel(_FakeKeyService()))
+    app = qt_app()
+    view = KeyListView(KeyListViewModel(_FakeKeyService()))  # type: ignore[arg-type]
 
     deadline = time.monotonic() + 2.0
     while time.monotonic() < deadline:
@@ -39,9 +42,9 @@ def test_new_key_button_reenabled_after_initial_refresh() -> None:
     assert view._btn_create.isEnabled()
 
 
-def test_delete_public_key_requires_text_confirmation(monkeypatch) -> None:
-    app = QApplication.instance() or QApplication([])
-    view = KeyListView(KeyListViewModel(_FakeKeyService()))
+def test_delete_public_key_requires_text_confirmation(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = qt_app()
+    view = KeyListView(KeyListViewModel(_FakeKeyService()))  # type: ignore[arg-type]
     key = _key(has_private_key=False)
     deleted: list[tuple[str, bool]] = []
 
@@ -65,9 +68,9 @@ def test_delete_public_key_requires_text_confirmation(monkeypatch) -> None:
     assert deleted == []
 
 
-def test_delete_public_key_proceeds_after_text_confirmation(monkeypatch) -> None:
-    app = QApplication.instance() or QApplication([])
-    view = KeyListView(KeyListViewModel(_FakeKeyService()))
+def test_delete_public_key_proceeds_after_text_confirmation(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = qt_app()
+    view = KeyListView(KeyListViewModel(_FakeKeyService()))  # type: ignore[arg-type]
     key = _key(has_private_key=False)
     deleted: list[tuple[str, bool]] = []
 
@@ -91,10 +94,10 @@ def test_delete_public_key_proceeds_after_text_confirmation(monkeypatch) -> None
     assert deleted == [(key.fingerprint, False)]
 
 
-def test_delete_public_key_shows_simple_confirmation_when_text_disabled(monkeypatch) -> None:
-    app = QApplication.instance() or QApplication([])
+def test_delete_public_key_shows_simple_confirmation_when_text_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = qt_app()
     view = KeyListView(
-        KeyListViewModel(_FakeKeyService(), require_delete_text_confirmation=False)
+        KeyListViewModel(_FakeKeyService(), require_delete_text_confirmation=False)  # type: ignore[arg-type]
     )
     key = _key(has_private_key=False)
     deleted: list[tuple[str, bool]] = []
@@ -119,9 +122,9 @@ def test_delete_public_key_shows_simple_confirmation_when_text_disabled(monkeypa
     assert deleted == [(key.fingerprint, False)]
 
 
-def test_delete_private_key_requires_text_confirmation(monkeypatch) -> None:
-    app = QApplication.instance() or QApplication([])
-    view = KeyListView(KeyListViewModel(_FakeKeyService()))
+def test_delete_private_key_requires_text_confirmation(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = qt_app()
+    view = KeyListView(KeyListViewModel(_FakeKeyService()))  # type: ignore[arg-type]
     key = _key(has_private_key=True)
     deleted: list[tuple[str, bool]] = []
 
@@ -145,9 +148,9 @@ def test_delete_private_key_requires_text_confirmation(monkeypatch) -> None:
     assert deleted == []
 
 
-def test_delete_private_key_proceeds_after_text_confirmation(monkeypatch) -> None:
-    app = QApplication.instance() or QApplication([])
-    view = KeyListView(KeyListViewModel(_FakeKeyService()))
+def test_delete_private_key_proceeds_after_text_confirmation(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = qt_app()
+    view = KeyListView(KeyListViewModel(_FakeKeyService()))  # type: ignore[arg-type]
     key = _key(has_private_key=True)
     deleted: list[tuple[str, bool]] = []
 
@@ -171,10 +174,10 @@ def test_delete_private_key_proceeds_after_text_confirmation(monkeypatch) -> Non
     assert deleted == [(key.fingerprint, True)]
 
 
-def test_delete_private_key_shows_simple_confirmation_when_text_disabled(monkeypatch) -> None:
-    app = QApplication.instance() or QApplication([])
+def test_delete_private_key_shows_simple_confirmation_when_text_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = qt_app()
     view = KeyListView(
-        KeyListViewModel(_FakeKeyService(), require_delete_text_confirmation=False)
+        KeyListViewModel(_FakeKeyService(), require_delete_text_confirmation=False)  # type: ignore[arg-type]
     )
     key = _key(has_private_key=True)
     deleted: list[tuple[str, bool]] = []
@@ -199,28 +202,28 @@ def test_delete_private_key_shows_simple_confirmation_when_text_disabled(monkeyp
     assert deleted == [(key.fingerprint, True)]
 
 
-def test_storage_location_points_at_secret_key_folder(tmp_path) -> None:
+def test_storage_location_points_at_secret_key_folder(tmp_path: Path) -> None:
     (tmp_path / "private-keys-v1.d").mkdir()
-    vm = KeyListViewModel(_FakeKeyService(), keyring_dir=tmp_path)
+    vm = KeyListViewModel(_FakeKeyService(), keyring_dir=tmp_path)  # type: ignore[arg-type]
 
     assert vm.storage_location(_key(has_private_key=True)) == tmp_path / "private-keys-v1.d"
     assert vm.storage_location(_key(has_private_key=False)) == tmp_path
 
 
-def test_storage_location_none_for_smartcard_key_or_unknown_keyring(tmp_path) -> None:
+def test_storage_location_none_for_smartcard_key_or_unknown_keyring(tmp_path: Path) -> None:
     card_key = _key(has_private_key=True).model_copy(
         update={"card_serial": "D2760001240100000006123456780000"}
     )
 
     assert (
-        KeyListViewModel(_FakeKeyService(), keyring_dir=tmp_path).storage_location(card_key) is None
+        KeyListViewModel(_FakeKeyService(), keyring_dir=tmp_path).storage_location(card_key) is None  # type: ignore[arg-type]
     )
-    assert KeyListViewModel(_FakeKeyService()).storage_location(_key(has_private_key=True)) is None
+    assert KeyListViewModel(_FakeKeyService()).storage_location(_key(has_private_key=True)) is None  # type: ignore[arg-type]
 
 
-def test_open_location_warns_when_no_file_manager(monkeypatch, tmp_path) -> None:
-    QApplication.instance() or QApplication([])
-    view = KeyListView(KeyListViewModel(_FakeKeyService(), keyring_dir=tmp_path))
+def test_open_location_warns_when_no_file_manager(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    qt_app()
+    view = KeyListView(KeyListViewModel(_FakeKeyService(), keyring_dir=tmp_path))  # type: ignore[arg-type]
     warnings: list[str] = []
 
     monkeypatch.setattr(QDesktopServices, "openUrl", lambda _url: False)

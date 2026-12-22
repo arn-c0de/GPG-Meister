@@ -99,7 +99,7 @@ class _FakeVaultService:
 
 def test_key_create_dialog_emits_created_signal() -> None:
     qt_app()
-    dlg = KeyCreateDialog(_FakeKeyService())
+    dlg = KeyCreateDialog(_FakeKeyService())  # type: ignore[arg-type]
     created: list[KeyInfo] = []
     dlg.key_created.connect(created.append)
 
@@ -123,7 +123,7 @@ def test_key_create_dialog_emits_created_signal() -> None:
 
 def test_key_create_dialog_surfaces_background_errors() -> None:
     qt_app()
-    dlg = KeyCreateDialog(_FailingKeyService())
+    dlg = KeyCreateDialog(_FailingKeyService())  # type: ignore[arg-type]
 
     dlg._name_field.setText("Alice")
     dlg._email_field.setText("alice@example.com")
@@ -142,7 +142,7 @@ def test_key_create_dialog_surfaces_background_errors() -> None:
 
 
 def test_encrypt_viewmodel_emits_result() -> None:
-    vm = EncryptViewModel(_FakeMessageService(), _FakeKeyService())
+    vm = EncryptViewModel(_FakeMessageService(), _FakeKeyService())  # type: ignore[arg-type]
     results: list[EncryptResult] = []
     vm.operation_succeeded.connect(results.append)
 
@@ -158,7 +158,7 @@ def test_encrypt_viewmodel_emits_result() -> None:
 
 
 def test_decrypt_viewmodel_emits_result() -> None:
-    vm = DecryptViewModel(_FakeMessageService())
+    vm = DecryptViewModel(_FakeMessageService())  # type: ignore[arg-type]
     results: list[DecryptResult] = []
     vm.operation_succeeded.connect(results.append)
 
@@ -172,7 +172,7 @@ def test_decrypt_viewmodel_emits_result() -> None:
 
 
 def test_decrypt_viewmodel_allows_empty_passphrase() -> None:
-    vm = DecryptViewModel(_FakeMessageService())
+    vm = DecryptViewModel(_FakeMessageService())  # type: ignore[arg-type]
     results: list[DecryptResult] = []
     vm.operation_succeeded.connect(results.append)
 
@@ -187,7 +187,7 @@ def test_decrypt_viewmodel_allows_empty_passphrase() -> None:
 
 
 def test_sign_viewmodel_emits_result() -> None:
-    vm = SignViewModel(_FakeMessageService(), _FakeKeyService())
+    vm = SignViewModel(_FakeMessageService(), _FakeKeyService())  # type: ignore[arg-type]
     results: list[SignResult] = []
     vm.operation_succeeded.connect(results.append)
 
@@ -203,7 +203,7 @@ def test_sign_viewmodel_emits_result() -> None:
 
 
 def test_verify_viewmodel_emits_result() -> None:
-    vm = VerifyViewModel(_FakeMessageService())
+    vm = VerifyViewModel(_FakeMessageService())  # type: ignore[arg-type]
     results: list[VerifyResult] = []
     vm.operation_succeeded.connect(results.append)
 
@@ -218,7 +218,7 @@ def test_verify_viewmodel_emits_result() -> None:
 
 
 def test_vault_export_viewmodel_emits_result() -> None:
-    vm = VaultExportViewModel(_FakeVaultService(), _FakeKeyService())
+    vm = VaultExportViewModel(_FakeVaultService(), _FakeKeyService())  # type: ignore[arg-type]
     results: list[VaultDescriptor] = []
     vm.operation_succeeded.connect(results.append)
 

@@ -4,9 +4,9 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication
 
 from gpg_meister.ui import clipboard
+from tests.helpers import qt_app
 
 
 def _drain_pending() -> None:
@@ -17,7 +17,7 @@ def _drain_pending() -> None:
 
 
 def test_copy_text_keeps_clear_timer_alive() -> None:
-    app = QApplication.instance() or QApplication([])
+    app = qt_app()
     _drain_pending()
 
     clipboard.copy_text("secret", clear_after_seconds=60)
@@ -26,7 +26,7 @@ def test_copy_text_keeps_clear_timer_alive() -> None:
     assert app.clipboard().text() == "secret"
     mime = app.clipboard().mimeData()
     assert mime.hasFormat("x-kde-passwordManagerHint")
-    assert bytes(mime.data("x-kde-passwordManagerHint")) == b"secret"
+    assert bytes(mime.data("x-kde-passwordManagerHint").data()) == b"secret"
     assert mime.hasFormat(
         "application/x-qt-windows-mime;value=\"ExcludeClipboardContentFromMonitorProcessing\""
     )
@@ -36,7 +36,7 @@ def test_copy_text_keeps_clear_timer_alive() -> None:
 
 
 def test_copy_text_without_auto_clear_does_not_create_timer() -> None:
-    QApplication.instance() or QApplication([])
+    qt_app()
     _drain_pending()
 
     clipboard.copy_text("public", clear_after_seconds=0)
@@ -45,7 +45,7 @@ def test_copy_text_without_auto_clear_does_not_create_timer() -> None:
 
 
 def test_flush_pending_clears_wipes_clipboard_on_quit() -> None:
-    app = QApplication.instance() or QApplication([])
+    app = qt_app()
     _drain_pending()
 
     clipboard.copy_text("top-secret", clear_after_seconds=60)
@@ -60,7 +60,7 @@ def test_flush_pending_clears_wipes_clipboard_on_quit() -> None:
 
 
 def test_flush_does_not_wipe_unrelated_clipboard_content() -> None:
-    app = QApplication.instance() or QApplication([])
+    app = qt_app()
     _drain_pending()
 
     clipboard.copy_text("our-secret", clear_after_seconds=60)
@@ -74,7 +74,7 @@ def test_flush_does_not_wipe_unrelated_clipboard_content() -> None:
 
 
 def test_default_clear_seconds_is_used_when_unspecified() -> None:
-    QApplication.instance() or QApplication([])
+    qt_app()
     _drain_pending()
     try:
         clipboard.set_default_clear_seconds(0)

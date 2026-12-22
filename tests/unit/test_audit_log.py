@@ -307,7 +307,7 @@ def test_dropped_records_counter_surfaces_write_failures(tmp_path: Path) -> None
     def _boom(_data: bytes) -> int:
         raise OSError("disk full")
 
-    log._fh.write = _boom  # type: ignore[method-assign]
+    log._fh.write = _boom  # type: ignore[method-assign,assignment]
     log.emit("key_generated", fingerprint="A")
     assert log.dropped_records == 1
     log._fh.write = real_write  # type: ignore[method-assign]

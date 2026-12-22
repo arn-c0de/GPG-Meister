@@ -10,9 +10,11 @@ from PySide6.QtWidgets import QApplication
 from gpg_meister.models.key_info import KeyAlgorithm, KeyInfo
 
 
-def qt_app() -> Any:
+def qt_app() -> QApplication:
     """The process-wide QApplication, created on first use."""
-    return QApplication.instance() or QApplication([])
+    app = QApplication.instance() or QApplication([])
+    assert isinstance(app, QApplication)
+    return app
 
 
 def make_key(fingerprint: str = "A" * 40, **overrides: Any) -> KeyInfo:

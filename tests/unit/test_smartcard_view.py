@@ -85,7 +85,7 @@ def _pump(app: QApplication, predicate: object, timeout: float = 2.0) -> None:
 def test_key_list_shows_the_token_in_the_storage_column() -> None:
     app = qt_app()
     card_key = _key(card_serial=YUBIKEY_AID)
-    view = KeyListView(KeyListViewModel(_FakeKeyService([card_key])))
+    view = KeyListView(KeyListViewModel(_FakeKeyService([card_key])))  # type: ignore[arg-type]
 
     _pump(app, lambda: view._table.rowCount() == 1)
 
@@ -97,7 +97,7 @@ def test_key_list_shows_the_token_in_the_storage_column() -> None:
 
 def test_key_list_marks_a_local_key_as_local() -> None:
     app = qt_app()
-    view = KeyListView(KeyListViewModel(_FakeKeyService([_key()])))
+    view = KeyListView(KeyListViewModel(_FakeKeyService([_key()])))  # type: ignore[arg-type]
 
     _pump(app, lambda: view._table.rowCount() == 1)
 
@@ -108,7 +108,7 @@ def test_key_list_marks_a_local_key_as_local() -> None:
 
 def test_smartcard_button_is_hidden_without_a_smartcard_service() -> None:
     qt_app()
-    view = KeyListView(KeyListViewModel(_FakeKeyService()))
+    view = KeyListView(KeyListViewModel(_FakeKeyService()))  # type: ignore[arg-type]
 
     assert not view._btn_smartcard.isVisible()
 
@@ -116,7 +116,7 @@ def test_smartcard_button_is_hidden_without_a_smartcard_service() -> None:
 def test_card_status_label_follows_the_probe() -> None:
     app = qt_app()
     vm = KeyListViewModel(
-        _FakeKeyService(),
+        _FakeKeyService(),  # type: ignore[arg-type]
         smartcard_service=_FakeSmartcardService(card=True),  # type: ignore[arg-type]
     )
     view = KeyListView(vm)

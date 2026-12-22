@@ -43,7 +43,7 @@ def test_mismatched_passphrases_are_rejected(qtbot: QtBot) -> None:
 
 def test_weak_passphrase_is_rejected(qtbot: QtBot) -> None:
     view, folders = _view(qtbot)
-    view._ask_save_path = lambda _folder: "/data/project.tar.gpg"  # type: ignore[method-assign]
+    view._ask_save_path = lambda _folder: "/data/project.tar.gpg"  # type: ignore[method-assign,assignment]
     view._enc_passphrase._field.setText("abc")
     view._enc_confirm._field.setText("abc")
     view._submit_encrypt()
@@ -53,7 +53,7 @@ def test_weak_passphrase_is_rejected(qtbot: QtBot) -> None:
 
 def test_passphrase_mode_encrypts(qtbot: QtBot) -> None:
     view, folders = _view(qtbot)
-    view._ask_save_path = lambda _folder: "/data/project.tar.gpg"  # type: ignore[method-assign]
+    view._ask_save_path = lambda _folder: "/data/project.tar.gpg"  # type: ignore[method-assign,assignment]
     view._enc_passphrase._field.setText("correct horse battery staple")
     view._enc_confirm._field.setText("correct horse battery staple")
     view._submit_encrypt()

@@ -35,7 +35,7 @@ def test_key_inventory_updates_refresh_dependent_viewmodels() -> None:
     sign_vm = _FakeLoader()
     export_vm = _FakeLoader()
 
-    _wire_key_inventory_updates(key_vm, encrypt_vm, sign_vm, export_vm)
+    _wire_key_inventory_updates(key_vm, encrypt_vm, sign_vm, export_vm)  # type: ignore[arg-type]
     key_vm.keys_changed.emit(["dummy"])
 
     assert encrypt_vm.calls == 1
@@ -48,7 +48,7 @@ def test_key_inventory_updates_tolerate_missing_export_vm() -> None:
     encrypt_vm = _FakeLoader()
     sign_vm = _FakeLoader()
 
-    _wire_key_inventory_updates(key_vm, encrypt_vm, sign_vm, export_vm=None)
+    _wire_key_inventory_updates(key_vm, encrypt_vm, sign_vm, export_vm=None)  # type: ignore[arg-type]
     key_vm.keys_changed.emit(["dummy"])
 
     assert encrypt_vm.calls == 1

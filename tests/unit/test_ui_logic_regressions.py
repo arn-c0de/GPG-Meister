@@ -313,7 +313,7 @@ def test_folder_decrypts_with_a_security_key(
     view = _folder(qtbot, SimpleNamespace(decrypt_folder=decrypt_folder), _Unlock())
     assert not view._btn_token.isHidden()
     view._dec_file.setText("/data/x.tar.gpg")
-    view._ask_destination = lambda _source: "/data/out"  # type: ignore[method-assign]
+    view._ask_destination = lambda _source: "/data/out"  # type: ignore[method-assign,assignment]
     view._submit_decrypt_with_token()
     qtbot.waitUntil(lambda: bool(seen))
     assert seen == [b"derived"]

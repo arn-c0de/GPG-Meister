@@ -48,7 +48,7 @@ def test_redact_secret_in_nested_list() -> None:
 def test_redact_preserves_tuple_type() -> None:
     out = redact_secrets({"t": ("a", _PGP)}, placeholder=_R)
     assert out == {"t": ("a", _R)}
-    assert isinstance(out["t"], tuple)  # type: ignore[index]
+    assert isinstance(out["t"], tuple)
 
 
 def test_redact_leaves_clean_data_untouched() -> None:
