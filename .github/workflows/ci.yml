@@ -14,7 +14,10 @@ concurrency:
 
 jobs:
   quality:
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: 26.04 ships libgcrypt 1.12.0, which intermittently
+    # rejects imported Curve25519 keys as "Bad passphrase" (dev.gnupg.org/T8094,
+    # fixed in 1.12.1). Go back once 26.04 has the fix.
+    runs-on: ubuntu-24.04
     env:
       # Qt needs an offscreen platform plugin in headless CI.
       QT_QPA_PLATFORM: offscreen

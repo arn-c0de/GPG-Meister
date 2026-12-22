@@ -51,6 +51,7 @@ allows it.
 | Check | Outcome |
 | --- | --- |
 | GnuPG version | Below 2.2 stops startup; below 2.4 warns |
+| libgcrypt 1.12.0, which can reject valid imported Curve25519 keys | Warning |
 | Trusted GPG path | Missing stops startup |
 | Directory and config file permissions (`0700` / `0600`) | Warning |
 | Required Python packages | Warning |

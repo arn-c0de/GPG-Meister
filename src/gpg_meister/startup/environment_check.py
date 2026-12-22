@@ -133,6 +133,31 @@ def check_gpg_version(gpg_path: Path) -> str:
     return version_str
 
 
+def check_libgcrypt(gpg_path: Path) -> list[CheckWarning]:
+    """Warn about libgcrypt 1.12.0, which rejects valid Curve25519 keys.
+
+    Its key self-test fails intermittently for keys that were just imported, and
+    gpg-agent reports that as "Bad passphrase" (dev.gnupg.org/T8094, fixed in
+    1.12.1). Without this hint users would doubt their passphrase or backup.
+    """
+    try:
+        result = subprocess.run(  # noqa: S603
+            [str(gpg_path), "--version"], capture_output=True, text=True, timeout=10
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return []  # check_gpg_version reports an unusable binary
+    if not re.search(r"^libgcrypt 1\.12\.0\b", result.stdout, re.MULTILINE):
+        return []
+    return [
+        CheckWarning(
+            code="libgcrypt_curve25519_bug",
+            message="GnuPG uses libgcrypt 1.12.0, which can reject imported Curve25519 keys "
+            'with "Bad passphrase" although the passphrase is right. The keys and vault '
+            "backups are not damaged. Update libgcrypt to 1.12.1 or newer.",
+        )
+    ]
+
+
 def check_directories(paths: AppPaths) -> list[CheckWarning]:
     """Ensure required directories exist with correct permissions."""
     warnings: list[CheckWarning] = []
@@ -436,6 +461,8 @@ def run_all_checks(
                 "Kyber/PQC subkey support and several stability fixes require a newer version.",
             )
         )
+
+    result.warnings.extend(check_libgcrypt(gpg_path))
 
     # Directories
     result.warnings.extend(check_directories(paths))

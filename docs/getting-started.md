@@ -105,6 +105,7 @@ cannot leave the token.
 | Vault will not open, "wrong passphrase" | The vault master passphrase is not your key passphrase. Try the one you set when creating the vault. |
 | Encryption fails with "no public key" | Import the recipient's public key first ([step 2](#2-add-someones-public-key)). |
 | Signing fails with "bad passphrase" | The passphrase does not match the selected signing key. Check Caps Lock. |
+| "Bad passphrase" for a key you just restored, although it is right | Check `gpg --version`. libgcrypt 1.12.0 (Ubuntu 26.04) can wrongly reject Curve25519 keys; update it to 1.12.1 or newer. The key and the vault are not damaged. |
 | GnuPG not found at startup | Install it: `sudo apt install gnupg`, `sudo dnf install gnupg2`, `brew install gnupg`, or Gpg4win on Windows. |
 | Asked to trust a GPG binary | Your `gpg` is outside the standard locations, or changed since you accepted it. See [Startup](startup.md#gpg-binary-trust-gpg_detectorpy). |
 | Warning that the config file is world-readable | `chmod 600 ~/.config/gpg-meister/config.toml` |

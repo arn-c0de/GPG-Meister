@@ -97,6 +97,9 @@ remains the stronger option where the hardware supports one.
   and old errors disappear after a successful reload.
 - The key list is refreshed after the first-launch wizard and a vault import.
 - An operation can no longer be started twice while it is running.
+- A startup banner warns about libgcrypt 1.12.0 (shipped with Ubuntu 26.04),
+  which can reject imported Curve25519 keys with "Bad passphrase" although the
+  passphrase is right.
 
 ## [1.0.5] - 2026-07-29
 

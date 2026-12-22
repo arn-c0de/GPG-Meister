@@ -62,6 +62,19 @@ def test_disable_core_dumps_uses_rlimit_and_prctl(monkeypatch: MonkeyPatch) -> N
     assert calls == [(4, (0, 0))]
 
 
+def test_libgcrypt_with_the_curve25519_bug_is_reported(monkeypatch: MonkeyPatch) -> None:
+    def codes(version: str) -> list[str]:
+        output = f"gpg (GnuPG) 2.4.8\nlibgcrypt {version}\n"
+        monkeypatch.setattr(
+            env.subprocess, "run", lambda *_args, **_kwargs: SimpleNamespace(stdout=output)
+        )
+        return [warning.code for warning in env.check_libgcrypt(Path("/usr/bin/gpg"))]
+
+    assert codes("1.12.0") == ["libgcrypt_curve25519_bug"]
+    assert codes("1.12.1") == []
+    assert codes("1.10.3") == []
+
+
 def test_disable_core_dumps_fails_when_prctl_fails(monkeypatch: MonkeyPatch) -> None:
     monkeypatch.setattr(env, "sys", SimpleNamespace(platform="linux"))
     monkeypatch.setattr(env, "resource", None)
